@@ -1,0 +1,6 @@
+{
+  "appId": "com.novaai.app",
+  "appName": "NOVA AI",
+  "webDir": "public",
+  "android": { "allowMixedContent": false }
+}
