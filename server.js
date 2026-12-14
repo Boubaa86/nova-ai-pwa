@@ -99,8 +99,8 @@ app.post("/api/chat", requireFirebaseUser, async (req, res) => {
 app.post("/api/keys", requireFirebaseUser, async (req, res) => {
   if (!firebaseReady) return res.status(503).json({ error: "Le service de clés API n'est pas configuré." });
   try {
-    const existing = await db().collection("nova_api_keys").where("uid", "==", req.user.uid).where("active", "==", true).limit(1).get();
-    if (!existing.empty) return res.status(409).json({ error: "Tu as déjà une clé active. Révoque-la avant d'en créer une nouvelle." });
+    const existing = await db().collection("nova_api_keys").where("uid", "==", req.user.uid).limit(20).get();
+    if (existing.docs.some(doc => doc.data().active)) return res.status(409).json({ error: "Tu as déjà une clé active. Révoque-la avant d'en créer une nouvelle." });
     const rawKey = "nova_" + crypto.randomBytes(32).toString("base64url");
     const hash = keyHash(rawKey);
     await db().collection("nova_api_keys").doc(hash).create({
@@ -119,8 +119,9 @@ app.post("/api/keys", requireFirebaseUser, async (req, res) => {
 app.get("/api/keys", requireFirebaseUser, async (req, res) => {
   if (!firebaseReady) return res.status(503).json({ error: "Le service de clés API n'est pas configuré." });
   try {
-    const snapshot = await db().collection("nova_api_keys").where("uid", "==", req.user.uid).where("active", "==", true).limit(1).get();
-    res.json({ active: !snapshot.empty, prefix: snapshot.empty ? null : snapshot.docs[0].data().prefix });
+    const snapshot = await db().collection("nova_api_keys").where("uid", "==", req.user.uid).limit(20).get();
+    const active = snapshot.docs.find(doc => doc.data().active);
+    res.json({ active: Boolean(active), prefix: active ? active.data().prefix : null });
   } catch {
     res.status(500).json({ error: "Impossible de consulter tes clés API." });
   }
@@ -129,11 +130,12 @@ app.get("/api/keys", requireFirebaseUser, async (req, res) => {
 app.delete("/api/keys", requireFirebaseUser, async (req, res) => {
   if (!firebaseReady) return res.status(503).json({ error: "Le service de clés API n'est pas configuré." });
   try {
-    const snapshot = await db().collection("nova_api_keys").where("uid", "==", req.user.uid).where("active", "==", true).get();
+    const snapshot = await db().collection("nova_api_keys").where("uid", "==", req.user.uid).limit(100).get();
+    const activeDocs = snapshot.docs.filter(doc => doc.data().active);
     const batch = db().batch();
-    snapshot.docs.forEach(doc => batch.update(doc.ref, { active: false, revokedAt: admin.firestore.FieldValue.serverTimestamp() }));
+    activeDocs.forEach(doc => batch.update(doc.ref, { active: false, revokedAt: admin.firestore.FieldValue.serverTimestamp() }));
     await batch.commit();
-    res.json({ revoked: snapshot.size });
+    res.json({ revoked: activeDocs.length });
   } catch {
     res.status(500).json({ error: "Impossible de révoquer la clé API." });
   }
@@ -151,6 +153,17 @@ app.post("/v1/chat", async (req, res) => {
     const message = typeof req.body.message === "string" ? req.body.message.trim() : "";
     if (!message) return res.status(400).json({ error: "message is required." });
     if (message.length > 8000) return res.status(413).json({ error: "message exceeds 8000 characters." });
+    // Basic daily safety quota: 20 requests per issued API key.
+    const day = new Date().toISOString().slice(0, 10);
+    const usageRef = db().collection("nova_api_usage").doc(keyHash(supplied) + "_" + day);
+    const withinQuota = await db().runTransaction(async transaction => {
+      const usage = await transaction.get(usageRef);
+      const count = usage.exists ? Number(usage.data().count || 0) : 0;
+      if (count >= 20) return false;
+      transaction.set(usageRef, { count: count + 1, uid: snapshot.data().uid, day });
+      return true;
+    });
+    if (!withinQuota) return res.status(429).json({ error: "Daily API quota reached (20 requests). Try again tomorrow." });
     const result = await callNova(message, "nova-api-" + snapshot.data().uid.slice(0, 40));
     res.json(result);
   } catch (error) {
