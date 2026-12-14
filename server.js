@@ -2,6 +2,7 @@ const express = require("express");
 const helmet = require("helmet");
 const admin = require("firebase-admin");
 const path = require("path");
+const crypto = require("crypto");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -21,9 +22,12 @@ try {
   console.error("Firebase Admin configuration error:", error.message);
 }
 
+const db = () => admin.firestore();
+const keyHash = value => crypto.createHash("sha256").update(value).digest("hex");
+
 async function requireFirebaseUser(req, res, next) {
   if (!firebaseReady) {
-    return res.status(503).json({ error: "Authentification serveur non configurée. Ajoute FIREBASE_SERVICE_ACCOUNT_JSON dans les variables d'environnement." });
+    return res.status(503).json({ error: "Authentification serveur non configurée. L'administrateur doit ajouter FIREBASE_SERVICE_ACCOUNT_JSON sur Render." });
   }
   const header = req.headers.authorization || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
@@ -36,12 +40,44 @@ async function requireFirebaseUser(req, res, next) {
   }
 }
 
+async function callNova(message, conversationId) {
+  if (!process.env.NOVA_API_URL || !process.env.NOVA_API_KEY) {
+    const error = new Error("Le modèle NOVA n'est pas encore relié. Configure NOVA_API_URL et NOVA_API_KEY sur l'hébergement.");
+    error.status = 503;
+    throw error;
+  }
+  const base = process.env.NOVA_API_URL.replace(/\/$/, "");
+  const upstream = await fetch(base + "/chat", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-NOVA-Key": process.env.NOVA_API_KEY
+    },
+    body: JSON.stringify({ message, conversation_id: conversationId }),
+    signal: AbortSignal.timeout(60000)
+  });
+  const data = await upstream.json().catch(() => ({}));
+  if (!upstream.ok) {
+    const error = new Error(data.detail || data.error || "Le serveur NOVA a répondu avec une erreur.");
+    error.status = 502;
+    throw error;
+  }
+  const answer = data.response || data.reply || data.message || data.assistant;
+  if (typeof answer !== "string") {
+    const error = new Error("Réponse NOVA inattendue. Vérifie le format de l'API.");
+    error.status = 502;
+    throw error;
+  }
+  return { response: answer, model: data.model || "NOVA MODEL" };
+}
+
 app.get("/api/health", (_req, res) => {
   res.json({
     status: "ok",
     app: "NOVA AI",
     modelConfigured: Boolean(process.env.NOVA_API_URL && process.env.NOVA_API_KEY),
-    authenticationConfigured: firebaseReady
+    authenticationConfigured: firebaseReady,
+    apiKeyServiceConfigured: firebaseReady
   });
 });
 
@@ -49,35 +85,77 @@ app.post("/api/chat", requireFirebaseUser, async (req, res) => {
   const message = typeof req.body.message === "string" ? req.body.message.trim() : "";
   if (!message) return res.status(400).json({ error: "Écris un message avant d'envoyer." });
   if (message.length > 8000) return res.status(413).json({ error: "Message trop long (8 000 caractères maximum)." });
-  if (!process.env.NOVA_API_URL || !process.env.NOVA_API_KEY) {
-    return res.status(503).json({ error: "Le modèle NOVA n'est pas encore relié. Configure NOVA_API_URL et NOVA_API_KEY sur l'hébergement." });
-  }
   try {
-    const base = process.env.NOVA_API_URL.replace(/\/$/, "");
-    const upstream = await fetch(base + "/chat", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-NOVA-Key": process.env.NOVA_API_KEY
-      },
-      body: JSON.stringify({
-        message,
-        conversation_id: "nova-web-" + String(req.user.uid).slice(0, 40)
-      }),
-      signal: AbortSignal.timeout(60000)
-    });
-    const data = await upstream.json().catch(() => ({}));
-    if (!upstream.ok) {
-      return res.status(502).json({ error: data.detail || data.error || "Le serveur NOVA a répondu avec une erreur." });
-    }
-    const answer = data.response || data.reply || data.message || data.assistant;
-    if (typeof answer !== "string") {
-      return res.status(502).json({ error: "Réponse NOVA inattendue. Vérifie le format de l'API." });
-    }
-    res.json({ response: answer, model: data.model || "NOVA MODEL" });
+    const result = await callNova(message, "nova-web-" + String(req.user.uid).slice(0, 40));
+    res.json(result);
   } catch (error) {
     console.error("NOVA upstream error:", error.message);
-    res.status(502).json({ error: "Impossible de joindre le modèle NOVA. Vérifie que son serveur est démarré." });
+    res.status(error.status || 502).json({ error: error.message || "Impossible de joindre NOVA." });
+  }
+});
+
+// Une seule clé active par compte. La clé complète n'est montrée qu'une fois;
+// seule son empreinte SHA-256 est conservée dans Firestore.
+app.post("/api/keys", requireFirebaseUser, async (req, res) => {
+  if (!firebaseReady) return res.status(503).json({ error: "Le service de clés API n'est pas configuré." });
+  try {
+    const existing = await db().collection("nova_api_keys").where("uid", "==", req.user.uid).where("active", "==", true).limit(1).get();
+    if (!existing.empty) return res.status(409).json({ error: "Tu as déjà une clé active. Révoque-la avant d'en créer une nouvelle." });
+    const rawKey = "nova_" + crypto.randomBytes(32).toString("base64url");
+    const hash = keyHash(rawKey);
+    await db().collection("nova_api_keys").doc(hash).create({
+      uid: req.user.uid,
+      prefix: rawKey.slice(0, 13),
+      active: true,
+      createdAt: admin.firestore.FieldValue.serverTimestamp()
+    });
+    res.status(201).json({ apiKey: rawKey, prefix: rawKey.slice(0, 13), message: "Copie cette clé maintenant. Elle ne sera plus affichée." });
+  } catch (error) {
+    console.error("API key creation error:", error.message);
+    res.status(500).json({ error: "Impossible de créer la clé API pour le moment." });
+  }
+});
+
+app.get("/api/keys", requireFirebaseUser, async (req, res) => {
+  if (!firebaseReady) return res.status(503).json({ error: "Le service de clés API n'est pas configuré." });
+  try {
+    const snapshot = await db().collection("nova_api_keys").where("uid", "==", req.user.uid).where("active", "==", true).limit(1).get();
+    res.json({ active: !snapshot.empty, prefix: snapshot.empty ? null : snapshot.docs[0].data().prefix });
+  } catch {
+    res.status(500).json({ error: "Impossible de consulter tes clés API." });
+  }
+});
+
+app.delete("/api/keys", requireFirebaseUser, async (req, res) => {
+  if (!firebaseReady) return res.status(503).json({ error: "Le service de clés API n'est pas configuré." });
+  try {
+    const snapshot = await db().collection("nova_api_keys").where("uid", "==", req.user.uid).where("active", "==", true).get();
+    const batch = db().batch();
+    snapshot.docs.forEach(doc => batch.update(doc.ref, { active: false, revokedAt: admin.firestore.FieldValue.serverTimestamp() }));
+    await batch.commit();
+    res.json({ revoked: snapshot.size });
+  } catch {
+    res.status(500).json({ error: "Impossible de révoquer la clé API." });
+  }
+});
+
+// API publique pour les développeurs. Authentification par clé NOVA personnelle.
+app.post("/v1/chat", async (req, res) => {
+  if (!firebaseReady) return res.status(503).json({ error: "API key service is not configured." });
+  const header = req.headers.authorization || "";
+  const supplied = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (!supplied.startsWith("nova_")) return res.status(401).json({ error: "Missing or invalid NOVA API key." });
+  try {
+    const snapshot = await db().collection("nova_api_keys").doc(keyHash(supplied)).get();
+    if (!snapshot.exists || !snapshot.data().active) return res.status(401).json({ error: "Invalid or revoked NOVA API key." });
+    const message = typeof req.body.message === "string" ? req.body.message.trim() : "";
+    if (!message) return res.status(400).json({ error: "message is required." });
+    if (message.length > 8000) return res.status(413).json({ error: "message exceeds 8000 characters." });
+    const result = await callNova(message, "nova-api-" + snapshot.data().uid.slice(0, 40));
+    res.json(result);
+  } catch (error) {
+    console.error("Public API error:", error.message);
+    res.status(error.status || 502).json({ error: error.message || "NOVA API error." });
   }
 });
 
