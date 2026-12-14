@@ -1,37 +1,41 @@
-# NOVA AI — Progressive Web App
+# NOVA AI — Progressive Web App + Android
 
-NOVA AI est une application Web installable (PWA), pensée pour mobile. Elle utilise Firebase Authentication pour la connexion Google et un serveur Node.js pour appeler ton API NOVA sans exposer la clé secrète dans le navigateur.
+NOVA AI est une application Web mobile et un projet Android compilable automatiquement par GitHub Actions.
 
-## Déploiement sur Render
+## Déploiement Web sur Render
 
-1. Dans Render, crée un **New Web Service** et connecte le dépôt `Boubaa86/nova-ai-pwa`.
-2. Runtime : **Node**. Build command : `npm install`. Start command : `npm start`.
-3. Ajoute les variables d'environnement décrites ci-dessous.
-4. Déploie le service.
+- Build command : `npm install`
+- Start command : `npm start`
+- `NOVA_API_URL` : URL de base de l'API du modèle NOVA, sans `/chat` à la fin.
+- `NOVA_API_KEY` : secret utilisé par l'API du modèle dans l'en-tête `X-NOVA-Key`.
+- `FIREBASE_SERVICE_ACCOUNT_JSON` : JSON complet du compte de service Firebase Admin. À conserver uniquement dans les variables secrètes Render, jamais dans GitHub.
 
-### Variables d'environnement Render
+Dans Firebase, active Google Authentication et Firestore. Ajoute le domaine Render dans Authentication → Settings → Authorized domains. Le serveur stocke uniquement les empreintes SHA-256 des clés API dans la collection `nova_api_keys`.
 
-- `NOVA_API_URL` : URL de base de l'API NOVA (sans `/chat` à la fin).
-- `NOVA_API_KEY` : clé secrète utilisée par l'API NOVA dans l'en-tête `X-NOVA-Key`. **Ne la mets jamais dans GitHub ni dans le code du navigateur.**
-- `FIREBASE_SERVICE_ACCOUNT_JSON` : JSON complet du compte de service Firebase Admin, copié dans la valeur secrète de Render.
+## Clés API NOVA
 
-Le serveur appelle `POST {NOVA_API_URL}/chat` avec `{"message":"...","conversation_id":"..." }` et transmet la clé dans `X-NOVA-Key`. Il vérifie d'abord le jeton Firebase de l'utilisateur.
+Après connexion Google, ouvre **Obtenir une clé API**. Chaque compte peut avoir une seule clé active. La clé complète n'est affichée qu'une fois ; seul son hash est conservé. La clé peut être révoquée depuis le même panneau.
 
-### Firebase
+Exemple :
+```bash
+curl https://TON-HOTE-NOVA/v1/chat \
+  -H "Authorization: Bearer nova_TA_CLE" \
+  -H "Content-Type: application/json" \
+  -d '{"message":"Bonjour NOVA"}'
+```
 
-Dans Firebase Console :
-1. Authentication → Sign-in method → active **Google**.
-2. Authentication → Settings → Authorized domains → ajoute le domaine Render de ton application (ex. `mon-app.onrender.com`).
-3. Project settings → Service accounts → Generate new private key. Utilise le JSON obtenu uniquement dans la variable Render `FIREBASE_SERVICE_ACCOUNT_JSON`. Ne le publie jamais.
+Limite actuelle : 20 requêtes par jour et par clé. C'est une première protection de base, pas encore une plateforme commerciale avec facturation, quotas personnalisables et surveillance anti-abus.
 
-La configuration Firebase Web dans `public/firebase-config.js` est une configuration client. Elle n'est pas la clé privée du compte de service.
+## APK Android automatique
 
-## Fonctionnalités présentes
+1. Déploie d'abord le serveur Web sur Render et vérifie que son URL HTTPS fonctionne.
+2. Ouvre l'onglet **Actions** du dépôt.
+3. Choisis **Build NOVA AI APK** puis **Run workflow**.
+4. Saisis l'URL publique Render de NOVA AI.
+5. Quand la compilation est terminée, télécharge l'artefact `NOVA-AI-Android-APK`.
 
-- Interface responsive sombre/cyan.
-- Connexion et déconnexion Google.
-- Chat avec l'API NOVA via un proxy serveur.
-- Historique local sur l'appareil.
-- PWA installable et cache hors ligne des fichiers de l'interface.
+L'APK est une coquille Android qui charge le site NOVA hébergé : une connexion Internet est nécessaire. La connexion Google doit être testée dans Android WebView ; si Google bloque la connexion intégrée, une adaptation OAuth native sera nécessaire.
 
-L'historique est stocké localement dans le navigateur, pas encore synchronisé entre appareils.
+## Sécurité
+
+Ne publie jamais de clé privée, mot de passe, clé de compte de service ou secret de modèle. Les clés API NOVA affichées aux utilisateurs ne sont pas la clé secrète du modèle.
