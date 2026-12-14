@@ -9,12 +9,14 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
   <title>NOVA AI</title>
+  <script src="/runtime-config.js"></script>
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
       <div class="brand"><div class="brand-mark">✦</div><div><strong>NOVA</strong><small>AI ASSISTANT</small></div></div>
       <button class="new-chat" id="newChat">＋ Nouvelle discussion</button>
+      <button class="api-access-button" id="apiAccessButton"><span class="api-button-icon">⌘</span><span><strong>Obtenir une clé API</strong><small>Accès développeur NOVA</small></span><span class="api-arrow">↗</span></button>
       <div class="side-label">RÉCENT</div>
       <div id="history" class="history"></div>
       <div class="sidebar-bottom">
@@ -51,6 +53,24 @@
       </footer>
     </main>
   </div>
+  <dialog class="api-dialog" id="apiDialog">
+    <div class="api-dialog-card">
+      <button class="dialog-close" id="apiDialogClose" aria-label="Fermer">×</button>
+      <div class="api-modal-icon">⌘</div>
+      <div class="eyebrow">NOVA DEVELOPER</div>
+      <h2>Ta clé API</h2>
+      <p class="api-description">Crée une clé personnelle pour connecter tes projets à NOVA MODEL.</p>
+      <div class="api-status" id="apiStatus">Connexion sécurisée…</div>
+      <div class="api-key-result" id="apiKeyResult" hidden>
+        <label for="apiKeyValue">Ta nouvelle clé — affichée une seule fois</label>
+        <div class="api-key-row"><input id="apiKeyValue" readonly><button id="apiCopyButton">Copier</button></div>
+        <p>Garde cette clé secrète. Ne la publie jamais dans GitHub ni dans une application côté navigateur.</p>
+      </div>
+      <button class="api-generate-button" id="apiCreateButton">✦ Générer ma clé API</button>
+      <button class="api-revoke-button" id="apiRevokeButton" hidden>Révoquer ma clé actuelle</button>
+      <div class="api-modal-foot">Une clé active par compte · Révocable à tout moment</div>
+    </div>
+  </dialog>
   <div class="toast" id="toast" role="status"></div>
   <script type="module" src="/app.js"></script>
 </body>
