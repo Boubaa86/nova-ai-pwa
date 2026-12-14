@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: nova-ai-pwa
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NOVA_API_URL
+        value: https://gore-stick-showcase-buck.trycloudflare.com
+      - key: NOVA_API_KEY
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
