@@ -1,0 +1,64 @@
+name: Build NOVA AI APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: "URL publique Render de NOVA AI (ex. https://nova-ai.onrender.com)"
+        required: true
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - "public/**"
+      - "capacitor.config.json"
+      - "package.json"
+      - ".github/workflows/android-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Configure API server URL
+        env:
+          INPUT_URL: ${{ github.event.inputs.server_url }}
+          REPO_URL: ${{ vars.NOVA_APP_SERVER_URL }}
+        run: |
+          URL="${INPUT_URL:-$REPO_URL}"
+          if [ -z "$URL" ]; then
+            echo "Missing server URL. Run this workflow manually and enter your Render URL, or set repository variable NOVA_APP_SERVER_URL."
+            exit 1
+          fi
+          case "$URL" in https://*) ;; *) echo "Server URL must start with https://"; exit 1 ;; esac
+          printf 'window.NOVA_API_BASE_URL = "%s";\n' "$URL" > public/runtime-config.js
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install dependencies
+        run: npm install
+      - name: Add Android platform
+        run: npx cap add android
+      - name: Sync Android project
+        run: npx cap sync android
+      - name: Build debug APK
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NOVA-AI-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
