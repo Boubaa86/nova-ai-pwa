@@ -7,6 +7,8 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const provider = new GoogleAuthProvider();
 provider.setCustomParameters({ prompt: "select_account" });
+const API_BASE = (window.NOVA_API_BASE_URL || "").replace(/\/$/, "");
+const apiUrl = path => API_BASE + path;
 let currentUser = null;
 let busy = false;
 let conversations = JSON.parse(localStorage.getItem("nova_conversations") || "[]");
@@ -52,6 +54,10 @@ function renderMessages() {
   c.messages.forEach(m => addMessage(m.role, m.text, false));
   renderHistory();
 }
+async function authHeaders() {
+  if (!currentUser) throw new Error("Connecte-toi avec Google d'abord.");
+  return { "Content-Type": "application/json", "Authorization": "Bearer " + await currentUser.getIdToken() };
+}
 async function sendMessage(text) {
   const message = (text || $("prompt").value).trim();
   if (!message || busy) return;
@@ -62,12 +68,7 @@ async function sendMessage(text) {
   const wait = document.createElement("div"); wait.className = "message"; wait.innerHTML = '<div class="message-avatar">✦</div><div class="bubble typing">NOVA réfléchit…</div>';
   $("messages").appendChild(wait); $("chatArea").scrollTop = $("chatArea").scrollHeight;
   try {
-    const token = await currentUser.getIdToken();
-    const response = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
-      body: JSON.stringify({ message })
-    });
+    const response = await fetch(apiUrl("/api/chat"), { method: "POST", headers: await authHeaders(), body: JSON.stringify({ message }) });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Erreur de connexion.");
     addMessage("assistant", data.response || "Je n'ai pas reçu de réponse.");
@@ -78,6 +79,63 @@ async function sendMessage(text) {
     wait.remove(); busy = false; $("sendButton").disabled = false; $("prompt").focus();
   }
 }
+
+function openApiPanel() {
+  $("apiPanel").hidden = false;
+  $("apiKeyResult").hidden = true;
+  $("apiKeyValue").value = "";
+  $("apiStatus").textContent = "Vérification de ta clé…";
+  $("apiCreateButton").disabled = true;
+  $("apiRevokeButton").hidden = true;
+  $("apiDialog").showModal();
+  refreshApiKeyStatus();
+}
+async function refreshApiKeyStatus() {
+  try {
+    const response = await fetch(apiUrl("/api/keys"), { headers: await authHeaders() });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Service indisponible.");
+    $("apiStatus").textContent = data.active ? "Une clé API est déjà active : " + data.prefix + "…" : "Aucune clé active pour le moment.";
+    $("apiCreateButton").hidden = data.active;
+    $("apiRevokeButton").hidden = !data.active;
+    $("apiCreateButton").disabled = false;
+  } catch (error) {
+    $("apiStatus").textContent = error.message;
+    $("apiCreateButton").hidden = true;
+  }
+}
+async function createApiKey() {
+  $("apiCreateButton").disabled = true;
+  $("apiStatus").textContent = "Création sécurisée en cours…";
+  try {
+    const response = await fetch(apiUrl("/api/keys"), { method: "POST", headers: await authHeaders(), body: "{}" });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Création impossible.");
+    $("apiKeyValue").value = data.apiKey;
+    $("apiKeyResult").hidden = false;
+    $("apiStatus").textContent = "Ta clé est prête. Copie-la maintenant : elle ne sera plus affichée.";
+    $("apiCreateButton").hidden = true;
+    $("apiRevokeButton").hidden = false;
+  } catch (error) {
+    $("apiStatus").textContent = error.message;
+    $("apiCreateButton").disabled = false;
+  }
+}
+async function revokeApiKey() {
+  if (!confirm("Révoquer ta clé API ? Les applications qui l'utilisent ne pourront plus appeler NOVA.")) return;
+  $("apiRevokeButton").disabled = true;
+  try {
+    const response = await fetch(apiUrl("/api/keys"), { method: "DELETE", headers: await authHeaders() });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Révocation impossible.");
+    $("apiKeyResult").hidden = true;
+    $("apiKeyValue").value = "";
+    toast("Clé API révoquée.");
+    await refreshApiKeyStatus();
+  } catch (error) { $("apiStatus").textContent = error.message; }
+  finally { $("apiRevokeButton").disabled = false; }
+}
+
 $("sendButton").onclick = () => sendMessage();
 $("prompt").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } });
 $("prompt").addEventListener("input", () => { $("prompt").style.height = "auto"; $("prompt").style.height = Math.min($("prompt").scrollHeight, 150) + "px"; });
@@ -93,6 +151,17 @@ $("signButton").onclick = async () => {
   }
 };
 $("profileButton").onclick = async () => { if (currentUser) await signOut(auth); else $("signButton").click(); };
+$("apiAccessButton").onclick = () => {
+  if (!currentUser) { toast("Connecte-toi avec Google pour demander une clé API."); return; }
+  openApiPanel();
+};
+$("apiDialogClose").onclick = () => $("apiDialog").close();
+$("apiCreateButton").onclick = createApiKey;
+$("apiRevokeButton").onclick = revokeApiKey;
+$("apiCopyButton").onclick = async () => {
+  try { await navigator.clipboard.writeText($("apiKeyValue").value); toast("Clé copiée."); }
+  catch { $("apiKeyValue").select(); toast("Sélectionne puis copie la clé."); }
+};
 getRedirectResult(auth).catch(error => toast(error.message));
 onAuthStateChanged(auth, user => {
   currentUser = user;
@@ -101,7 +170,7 @@ onAuthStateChanged(auth, user => {
   $("avatar").textContent = user ? (user.displayName || "N").slice(0,1).toUpperCase() : "N";
 });
 renderMessages();
-fetch("/api/health").then(r => r.json()).then(data => {
+fetch(apiUrl("/api/health")).then(r => r.json()).then(data => {
   $("modelState").textContent = data.modelConfigured ? "NOVA MODEL · prêt" : "NOVA MODEL · à relier";
 }).catch(() => $("modelState").textContent = "Serveur · indisponible");
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
