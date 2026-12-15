@@ -4,14 +4,22 @@
   "private": true,
   "description": "NOVA AI progressive web app and Android build",
   "main": "server.js",
-  "scripts": { "start": "node server.js", "android:sync": "cap sync android" },
-  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "android:sync": "cap sync android"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "@capacitor/android": "^7.4.3",
     "@capacitor/core": "^7.4.3",
     "express": "^4.21.2",
     "firebase-admin": "^13.0.2",
-    "helmet": "^8.0.0"
+    "helmet": "^8.0.0",
+    "http-proxy-middleware": "^3.0.5"
   },
-  "devDependencies": { "@capacitor/cli": "^7.4.3" }
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.3"
+  }
 }
