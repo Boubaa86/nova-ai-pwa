@@ -9,9 +9,6 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
 
-app.use(helmet({ contentSecurityPolicy: false }));
-app.use(express.json({ limit: "32kb" }));
-
 // Firebase Auth same-origin reverse proxy.
 // Chrome blocks the cross-site storage used by Firebase redirect auth otherwise.
 app.use(createProxyMiddleware({
@@ -22,6 +19,8 @@ app.use(createProxyMiddleware({
   xfwd: true
 }));
 
+app.use(helmet({ contentSecurityPolicy: false }));
+app.use(express.json({ limit: "32kb" }));
 
 let firebaseReady = false;
 try {
