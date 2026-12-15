@@ -3,7 +3,7 @@
 // La sécurité repose aussi sur les règles Firebase et la vérification serveur.
 export const firebaseConfig = {
   apiKey: "AIzaSyApGXvC-0Bpy9bu3OZp2csHreJYWSFRKKk",
-  authDomain: "nova-ai-b8bc3.firebaseapp.com",
+  authDomain: "nova-ai-platform.onrender.com",
   projectId: "nova-ai-b8bc3",
   storageBucket: "nova-ai-b8bc3.firebasestorage.app",
   messagingSenderId: "512301972824",
