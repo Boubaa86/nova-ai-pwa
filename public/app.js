@@ -196,6 +196,6 @@ onAuthStateChanged(auth, user => {
 });
 renderMessages();
 fetch(apiUrl("/api/health")).then(r => r.json()).then(data => {
-  $("modelState").textContent = data.modelConfigured ? "NOVA MODEL · prêt" : "NOVA MODEL · à relier";
+  $("modelState").textContent = data.modelConfigured ? "NOVA AI · prête" : "NOVA AI · à relier";
 }).catch(() => $("modelState").textContent = "Serveur · indisponible");
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
