@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getAuth, GoogleAuthProvider, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { firebaseConfig } from "./firebase-config.js";
 
 const $ = id => document.getElementById(id);
@@ -149,10 +149,15 @@ $("signButton").onclick = async () => {
     return;
   }
   try {
-    // Connexion par redirection : évite les fenêtres pop-up bloquées ou fermées.
+    $("userLabel").textContent = "Ouverture de Google…";
+    await setPersistence(auth, browserLocalPersistence);
+    sessionStorage.setItem("nova_google_redirect_pending", "1");
     await signInWithRedirect(auth, provider);
   } catch (error) {
-    toast(error.message || "Connexion Google impossible.");
+    sessionStorage.removeItem("nova_google_redirect_pending");
+    console.error("Erreur avant redirection Google :", error);
+    $("userLabel").textContent = "Connexion Google échouée";
+    toast((error.code ? error.code + " — " : "") + (error.message || "Connexion Google impossible."));
   }
 };
 $("profileButton").onclick = async () => { if (currentUser) await signOut(auth); else $("signButton").click(); };
@@ -167,9 +172,21 @@ $("apiCopyButton").onclick = async () => {
   try { await navigator.clipboard.writeText($("apiKeyValue").value); toast("Clé copiée."); }
   catch { $("apiKeyValue").select(); toast("Sélectionne puis copie la clé."); }
 };
-getRedirectResult(auth).catch(error => {
-  console.error("Erreur de connexion Google :", error);
-  toast(error.message || "La connexion Google a échoué.");
+getRedirectResult(auth).then(result => {
+  const wasRedirecting = sessionStorage.getItem("nova_google_redirect_pending") === "1";
+  if (wasRedirecting) sessionStorage.removeItem("nova_google_redirect_pending");
+  if (result && result.user) {
+    $("userLabel").textContent = "Connexion réussie : " + (result.user.displayName || result.user.email || "Google");
+    toast("Bienvenue sur NOVA AI !");
+  } else if (wasRedirecting) {
+    $("userLabel").textContent = "Google n'a pas confirmé la connexion";
+    toast("Google est revenu sans confirmer la connexion. Vérifie les paramètres Firebase et les cookies tiers Chrome.");
+  }
+}).catch(error => {
+  sessionStorage.removeItem("nova_google_redirect_pending");
+  console.error("Erreur de retour Google :", error);
+  $("userLabel").textContent = "Erreur Google : " + (error.code || "inconnue");
+  toast((error.code ? error.code + " — " : "") + (error.message || "La connexion Google a échoué."));
 });
 onAuthStateChanged(auth, user => {
   currentUser = user;
