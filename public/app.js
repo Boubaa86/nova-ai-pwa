@@ -80,6 +80,39 @@ async function sendMessage(text) {
   }
 }
 
+
+async function generateImage() {
+  const prompt = $("prompt").value.trim();
+  if (!prompt || busy) { if (!prompt) toast("Décris l'image que tu veux créer."); return; }
+  if (!currentUser) { toast("Connecte-toi avec Google pour créer une image."); return; }
+  $("prompt").value = ""; $("prompt").style.height = "auto";
+  $("welcome").hidden = true; addMessage("user", "Crée une image : " + prompt);
+  busy = true; $("sendButton").disabled = true; $("generateButton").disabled = true;
+  const wait = document.createElement("div"); wait.className = "message";
+  wait.innerHTML = '<div class="message-avatar">✦</div><div class="bubble typing">NOVA imagine ton image…</div>';
+  $("messages").appendChild(wait); $("chatArea").scrollTop = $("chatArea").scrollHeight;
+  try {
+    const response = await fetch(apiUrl("/api/generate"), {
+      method: "POST", headers: await authHeaders(), body: JSON.stringify({ prompt })
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || "La génération a échoué.");
+    }
+    const blob = await response.blob();
+    const imageUrl = URL.createObjectURL(blob);
+    const row = document.createElement("div"); row.className = "message assistant";
+    const avatar = document.createElement("div"); avatar.className = "message-avatar"; avatar.textContent = "✦";
+    const bubble = document.createElement("div"); bubble.className = "bubble image-bubble";
+    const caption = document.createElement("div"); caption.textContent = "Voici ton image créée par NOVA.";
+    const img = document.createElement("img"); img.src = imageUrl; img.alt = prompt; img.className = "generated-image";
+    bubble.append(caption, img); row.append(avatar, bubble); $("messages").appendChild(row);
+    $("chatArea").scrollTop = $("chatArea").scrollHeight;
+    toast("Image créée !");
+  } catch (error) { addMessage("assistant", "Je n'ai pas pu créer l'image. " + error.message); }
+  finally { wait.remove(); busy = false; $("sendButton").disabled = false; $("generateButton").disabled = false; $("prompt").focus(); }
+}
+
 function openApiPanel() {
   $("apiPanel").hidden = false;
   $("apiKeyResult").hidden = true;
@@ -137,6 +170,7 @@ async function revokeApiKey() {
 }
 
 $("sendButton").onclick = () => sendMessage();
+$("generateButton").onclick = () => generateImage();
 $("prompt").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } });
 $("prompt").addEventListener("input", () => { $("prompt").style.height = "auto"; $("prompt").style.height = Math.min($("prompt").scrollHeight, 150) + "px"; });
 document.querySelectorAll(".suggestion").forEach(b => b.onclick = () => sendMessage(b.dataset.prompt));
