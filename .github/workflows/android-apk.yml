@@ -29,7 +29,7 @@ jobs:
           INPUT_URL: ${{ github.event.inputs.server_url }}
           REPO_URL: ${{ vars.NOVA_APP_SERVER_URL }}
         run: |
-          URL="${INPUT_URL:-$REPO_URL}"
+          URL="${INPUT_URL:-${REPO_URL:-https://nova-ai-platform.onrender.com}}"
           if [ -z "$URL" ]; then
             echo "Missing server URL. Run this workflow manually and enter your Render URL, or set repository variable NOVA_APP_SERVER_URL."
             exit 1
