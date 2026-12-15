@@ -71,7 +71,7 @@ async function callNova(message, conversationId) {
   const data = await upstream.json().catch(() => ({}));
   if (!upstream.ok) {
     const error = new Error(data.detail || data.error || "Le serveur NOVA a répondu avec une erreur.");
-    error.status = 502;
+    error.status = upstream.status === 429 ? 429 : (upstream.status >= 500 ? 503 : 502);
     throw error;
   }
   const answer = data.response || data.reply || data.message || data.assistant;
