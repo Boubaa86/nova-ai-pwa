@@ -143,11 +143,16 @@ document.querySelectorAll(".suggestion").forEach(b => b.onclick = () => sendMess
 $("newChat").onclick = () => { activeId = null; renderMessages(); $("sidebar").classList.remove("open"); };
 $("menuButton").onclick = () => $("sidebar").classList.toggle("open");
 $("signButton").onclick = async () => {
-  if (currentUser) { await signOut(auth); return; }
-  try { await signInWithPopup(auth, provider); }
-  catch (error) {
-    if (["auth/popup-blocked", "auth/operation-not-supported-in-this-environment"].includes(error.code)) await signInWithRedirect(auth, provider);
-    else toast(error.message || "Connexion Google impossible.");
+  if (currentUser) {
+    try { await signOut(auth); }
+    catch (error) { toast(error.message || "Déconnexion impossible."); }
+    return;
+  }
+  try {
+    // Connexion par redirection : évite les fenêtres pop-up bloquées ou fermées.
+    await signInWithRedirect(auth, provider);
+  } catch (error) {
+    toast(error.message || "Connexion Google impossible.");
   }
 };
 $("profileButton").onclick = async () => { if (currentUser) await signOut(auth); else $("signButton").click(); };
@@ -162,7 +167,10 @@ $("apiCopyButton").onclick = async () => {
   try { await navigator.clipboard.writeText($("apiKeyValue").value); toast("Clé copiée."); }
   catch { $("apiKeyValue").select(); toast("Sélectionne puis copie la clé."); }
 };
-getRedirectResult(auth).catch(error => toast(error.message));
+getRedirectResult(auth).catch(error => {
+  console.error("Erreur de connexion Google :", error);
+  toast(error.message || "La connexion Google a échoué.");
+});
 onAuthStateChanged(auth, user => {
   currentUser = user;
   $("signButton").textContent = user ? "Déconnexion" : "Connexion Google";
