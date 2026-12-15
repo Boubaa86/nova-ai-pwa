@@ -51,7 +51,8 @@ async function callNova(message, conversationId) {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-NOVA-Key": process.env.NOVA_API_KEY
+      "X-NOVA-Key": process.env.NOVA_API_KEY,
+      "bypass-tunnel-reminder": "true"
     },
     body: JSON.stringify({ message, conversation_id: conversationId }),
     signal: AbortSignal.timeout(60000)
