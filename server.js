@@ -3,6 +3,7 @@ const helmet = require("helmet");
 const admin = require("firebase-admin");
 const path = require("path");
 const crypto = require("crypto");
+const { createProxyMiddleware } = require("http-proxy-middleware");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -10,6 +11,17 @@ const ROOT = __dirname;
 
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json({ limit: "32kb" }));
+
+// Firebase Auth same-origin reverse proxy.
+// Chrome blocks the cross-site storage used by Firebase redirect auth otherwise.
+app.use(createProxyMiddleware({
+  pathFilter: "/__/auth",
+  target: "https://nova-ai-b8bc3.firebaseapp.com",
+  changeOrigin: true,
+  secure: true,
+  xfwd: true
+}));
+
 
 let firebaseReady = false;
 try {
