@@ -93,6 +93,34 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+
+app.post("/api/generate", requireFirebaseUser, async (req, res) => {
+  const prompt = typeof req.body.prompt === "string" ? req.body.prompt.trim() : "";
+  if (!prompt) return res.status(400).json({ error: "Décris l'image à créer." });
+  if (prompt.length > 1800) return res.status(413).json({ error: "Description trop longue (1 800 caractères maximum)." });
+  if (!process.env.NOVA_API_URL || !process.env.NOVA_API_KEY) return res.status(503).json({ error: "Le service de création d'images n'est pas configuré." });
+  try {
+    const base = process.env.NOVA_API_URL.replace(/\/$/, "");
+    const upstream = await fetch(base + "/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-NOVA-Key": process.env.NOVA_API_KEY },
+      body: JSON.stringify({ prompt }),
+      signal: AbortSignal.timeout(120000)
+    });
+    if (!upstream.ok) {
+      const data = await upstream.json().catch(() => ({}));
+      return res.status(upstream.status).json({ error: data.error || "La création d'image a échoué." });
+    }
+    const image = Buffer.from(await upstream.arrayBuffer());
+    res.set("Content-Type", upstream.headers.get("content-type") || "image/png");
+    res.set("Cache-Control", "no-store");
+    res.send(image);
+  } catch (error) {
+    console.error("NOVA image generation error:", error.message);
+    res.status(503).json({ error: "Impossible de joindre le générateur d'images." });
+  }
+});
+
 app.post("/api/chat", requireFirebaseUser, async (req, res) => {
   const message = typeof req.body.message === "string" ? req.body.message.trim() : "";
   if (!message) return res.status(400).json({ error: "Écris un message avant d'envoyer." });
