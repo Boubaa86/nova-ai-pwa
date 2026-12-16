@@ -187,7 +187,8 @@ async function connectGoogleDrive() {
 }
 async function driveRequest(path, options = {}) {
   if (!driveAccessToken || Date.now() >= driveTokenExpiresAt) throw new Error("Reconnecte Google Drive pour accéder à ton cloud.");
-  const response = await fetch("https://www.googleapis.com/drive/v3" + path, {
+  const requestUrl = path.startsWith("https://") ? path : "https://www.googleapis.com/drive/v3" + path;
+  const response = await fetch(requestUrl, {
     ...options,
     headers: { ...(options.headers || {}), "Authorization": "Bearer " + driveAccessToken }
   });
@@ -273,7 +274,7 @@ async function uploadPersonalFile(file) {
     const body = new FormData();
     body.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
     body.append("file", file);
-    await driveRequest("/../upload/drive/v3/files?uploadType=multipart&fields=id,name,size,mimeType", { method: "POST", body });
+    await driveRequest("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,mimeType", { method: "POST", body });
     toast("Fichier enregistré dans ton Google Drive !");
     await loadPersonalStorage();
   } catch (error) {
