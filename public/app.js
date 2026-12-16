@@ -14,6 +14,7 @@ let driveFolderId = null;
 const API_BASE = (window.NOVA_API_BASE_URL || "").replace(/\/$/, "");
 const apiUrl = path => API_BASE + path;
 let currentUser = null;
+let pendingApiPanel = false;
 let busy = false;
 let conversations = JSON.parse(localStorage.getItem("nova_conversations") || "[]");
 let activeId = null;
@@ -323,9 +324,10 @@ async function refreshApiKeyStatus() {
     const response = await fetch(apiUrl("/api/keys"), { headers: await authHeaders() });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Service indisponible.");
-    $("apiStatus").textContent = data.active ? "Une clé API est déjà active : " + data.prefix + "…" : "Aucune clé active pour le moment.";
+    $("apiStatus").textContent = data.active ? "Une clé API est déjà active : " + data.prefix + "… · quota : 20 appels par jour." : "Aucune clé active pour le moment. Quota : 20 appels par jour.";
     $("apiCreateButton").hidden = data.active;
     $("apiRevokeButton").hidden = !data.active;
+    $("apiUsage").hidden = false;
     $("apiCreateButton").disabled = false;
   } catch (error) {
     $("apiStatus").textContent = error.message;
@@ -341,7 +343,8 @@ async function createApiKey() {
     if (!response.ok) throw new Error(data.error || "Création impossible.");
     $("apiKeyValue").value = data.apiKey;
     $("apiKeyResult").hidden = false;
-    $("apiStatus").textContent = "Ta clé est prête. Copie-la maintenant : elle ne sera plus affichée.";
+    $("apiUsage").hidden = false;
+    $("apiStatus").textContent = "Ta clé est prête. Copie-la maintenant : elle ne sera plus affichée. Quota : 20 appels par jour.";
     $("apiCreateButton").hidden = true;
     $("apiRevokeButton").hidden = false;
   } catch (error) {
@@ -461,7 +464,7 @@ $("signButton").onclick = async () => {
 };
 $("profileButton").onclick = async () => { if (currentUser) await signOut(auth); else openAuthDialog(); };
 $("apiAccessButton").onclick = () => {
-  if (!currentUser) { toast("Connecte-toi pour demander une clé API."); return; }
+  if (!currentUser) { pendingApiPanel = true; openAuthDialog(); return; }
   openApiPanel();
 };
 $("apiDialogClose").onclick = () => $("apiDialog").close();
@@ -498,7 +501,7 @@ onAuthStateChanged(auth, async user => {
   $("signButton").textContent = user ? "Déconnexion" : "Se connecter";
   $("userLabel").textContent = user ? (user.displayName || user.email || "Connecté") : "Non connecté";
   $("avatar").textContent = user ? (user.displayName || "N").slice(0,1).toUpperCase() : "N";
-  if (user) { $("authDialog").close(); await loadCloudConversations(); }
+  if (user) { $("authDialog").close(); await loadCloudConversations(); if (pendingApiPanel) { pendingApiPanel = false; openApiPanel(); } }
   else { conversations = JSON.parse(localStorage.getItem("nova_conversations") || "[]"); activeId = null; renderMessages(); }
 });
 renderMessages();
