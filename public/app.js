@@ -549,7 +549,7 @@ function hubHome() {
     ["studio","✧","NOVA STUDIO","Images, concepts créatifs, storyboards et briefs audio/vidéo.","Créer maintenant"],
     ["code","</>","NOVA CODE","Créer, corriger, expliquer et tester du code avec NOVA.","Atelier développeur"],
     ["memory","◉","NOVA MEMORY","Gérer les informations que NOVA peut utiliser dans tes demandes.","Mémoire locale"],
-    ["live","♫","NOVA LIVE","Dicter des messages et écouter les réponses à voix haute.","Voix de l'appareil"],
+    ["live","♫","NOVA LIVE","Dicter des messages et écouter les réponses à voix haute.","Voix de l&apos;appareil"],
     ["files","▤","NOVA FILES","Importer un document texte et demander une analyse.","Importer un fichier"],
     ["market","▦","MARKETPLACE","Des outils prêts à l'emploi : traduction, cours, rédaction, maths…","8 outils intégrés"],
     ["projects","▣","NOVA PROJECTS","Créer des espaces de travail avec objectifs et notes.","Gérer les projets"],
