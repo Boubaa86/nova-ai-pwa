@@ -116,6 +116,7 @@ async function sendMessage(text) {
   let requestMessage = hubMemoryContext() + rawMessage;
   if (novaSettings.language === "en") requestMessage = "Please answer in English.\n\n" + requestMessage;
   if (novaSettings.language === "es") requestMessage = "Responde en español.\n\n" + requestMessage;
+  if (novaSettings.learning) requestMessage = "Explique progressivement, avec des mots simples, des exemples et une petite vérification de compréhension.\n\n" + requestMessage;
   if (!message || busy) return;
   if (!navigator.onLine) {
     $("prompt").value = ""; $("prompt").style.height = "auto";
