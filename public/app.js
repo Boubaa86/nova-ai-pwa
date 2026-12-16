@@ -573,17 +573,35 @@ function hubOpenModule(name) {
   if (name === "live") return hubPanel("NOVA LIVE","Utilise la reconnaissance vocale et la lecture vocale de ton navigateur. La disponibilité dépend de ton appareil et de ton navigateur.",'<div class="hub-voice-card"><div class="hub-voice-orb">♫</div><strong id="hubVoiceStatus">Prêt à écouter</strong><p>Appuie sur le micro, parle, puis relis et envoie ton message à NOVA.</p><button class="hub-primary" id="hubVoiceStart">🎙 Démarrer la dictée</button><button class="hub-secondary" id="hubVoiceRead">▶ Lire la dernière réponse de NOVA</button><button class="hub-secondary" id="hubVoiceStop">■ Arrêter la lecture</button></div><div class="hub-note">La voix utilise les fonctions intégrées du navigateur. Aucun appel vocal en direct bidirectionnel n&apos;est encore connecté au serveur.</div>');
   if (name === "files") return hubPanel("NOVA FILES","Importe un fichier texte, code, CSV ou JSON. Son contenu sera envoyé à NOVA uniquement lorsque tu appuieras sur Analyser.",'<div class="hub-file-drop"><strong id="hubFileName">Aucun fichier sélectionné</strong><p>Formats pris en charge : TXT, MD, CSV, JSON, HTML, JS, CSS, PY et LOG · 200 Ko max.</p><button class="hub-secondary" id="hubChooseFile">Choisir un fichier</button><button class="hub-primary" id="hubAnalyzeFile" disabled>Analyser avec NOVA →</button></div><div class="hub-note">Les PDF et images ne sont pas encore extraits automatiquement dans cette version.</div>');
   if (name === "market") {
-    const tools = [
-      ["translate","🌍","Traducteur","Traduire et expliquer les nuances."],
-      ["tutor","🎓","Coach scolaire","Apprendre avec des explications et exercices."],
-      ["writer","✍️","Atelier d&apos;écriture","Rédiger ou améliorer un texte."],
-      ["math","∑","Assistant maths","Résoudre et expliquer étape par étape."],
-      ["ideas","💡","Générateur d'idées","Trouver des idées et les développer."],
-      ["summary","▤","Résumeur","Résumer un texte ou un cours."],
-      ["presentation","▣","Présentations","Construire un plan de diaporama."],
-      ["plan","🗓","Planificateur","Organiser un objectif et ses étapes."]
-    ];
-    return hubPanel("MARKETPLACE","Une mini-bibliothèque d'outils intégrés, utilisables immédiatement sans installer d'extension.",'<div class="hub-agent-grid">' + tools.map(t => '<button class="hub-agent" data-market-tool="' + t[0] + '"><b>' + t[1] + ' ' + t[2] + '</b><span>' + t[3] + '</span><small>Ouvrir l' + "'" + 'outil →</small></button>').join("") + '</div><div class="hub-note">Ce sont des outils et modèles de consignes intégrés, pas encore une boutique d&apos;extensions tierces.</div>');
+    const groups = {
+      "Éducation": "Fiche de révision|Quiz progressif|Flashcards|Professeur de maths|Professeur de français|Professeur d'anglais|Professeur d'histoire|Professeur de sciences|Entraînement oral|Plan de révision",
+      "Écriture": "Rédaction guidée|Correction orthographique|Reformulation|Résumé court|Résumé détaillé|Lettre formelle|E-mail professionnel|Histoire courte|Créateur de personnages|Dialogue",
+      "Développement": "Générateur HTML|Générateur CSS|Assistant JavaScript|Assistant Python|Débogueur|Revue de code|Générateur de tests|Documentation API|Conception base de données|Architecture logicielle",
+      "Création": "Idées de logo|Identité visuelle|Storyboard vidéo|Script vidéo|Miniature vidéo|Concept de jeu|Design de personnage|Niveaux de jeu|Univers fictif|Palette de couleurs",
+      "Recherche": "Question de recherche|Mots-clés|Évaluer une source|Comparer des sources|Rapport structuré|Chronologie|Analyse de données|Tableau comparatif|Vérification d'affirmation|Glossaire",
+      "Organisation": "Chef de projet|Liste de tâches|Planning hebdomadaire|Objectifs SMART|Compte rendu|Préparer une réunion|Prise de décision|Gestion des risques|Suivi d'avancement|Routine personnelle",
+      "Vie quotidienne": "Recette avec ingrédients|Liste de courses|Organiser un voyage|Préparer une sortie|Apprendre une langue|Explication administrative|Comparateur de choix|Budget simple|Checklist événement|Idées cadeaux",
+      "Jeux": "Stratégie de jeu|Équilibrage|Lore de jeu|Conception de quête|Économie virtuelle|Dialogue PNJ|Plan de test QA|Notes de mise à jour|Idées de modes|Animation communauté",
+      "Productivité": "Nettoyer des notes|Extraire les actions|Préparer un entretien|Brainstorming|Parcours d'apprentissage|Créer une FAQ|Checklist qualité|Plan de lancement|Analyse de feedback|Plan d'amélioration",
+      "Outils créatifs": "Prompt image|Brief musical|Présentation visuelle|Affiche|Poésie|Titres accrocheurs|Description produit|Plan d'article|Script podcast|Plan de campagne"
+    };
+    const catalog = Object.entries(groups).flatMap(([category, names]) => names.split("|").map(name => ({category,name})));
+    hubPanel("MARKETPLACE · 100 OUTILS","100 assistants guidés : chaque outil lance une mission concrète dans NOVA.",'<div class="hub-market-tools"><input id="hubToolSearch" type="search" placeholder="Rechercher un outil…"><div class="hub-tool-count">100 outils disponibles · 10 catégories</div><div class="hub-tool-grid" id="hubToolGrid"></div></div><div class="hub-note">Ces outils utilisent réellement le chat NOVA. Le résultat dépend du modèle connecté et des informations fournies.</div>');
+    const grid = $("hubToolGrid"), search = $("hubToolSearch");
+    const renderTools = () => {
+      const q = search.value.trim().toLocaleLowerCase();
+      const matches = catalog.map((tool,index)=>({tool,index})).filter(({tool})=>(tool.category+" "+tool.name).toLocaleLowerCase().includes(q));
+      grid.innerHTML = matches.map(({tool,index})=>'<button class="hub-tool" data-tool-index="'+index+'"><small>'+hubEscape(tool.category)+'</small><b>'+hubEscape(tool.name)+'</b><span>Lancer →</span></button>').join("") || '<p class="hub-note">Aucun outil trouvé.</p>';
+    };
+    search.addEventListener("input", renderTools);
+    renderTools();
+    grid.addEventListener("click", event => {
+      const button = event.target.closest("[data-tool-index]"); if (!button) return;
+      const tool = catalog[Number(button.dataset.toolIndex)]; if (!tool) return;
+      const guide = "Tu es l'assistant NOVA spécialisé : "+tool.name+". Catégorie : "+tool.category+". Aide l'utilisateur à réaliser cette tâche concrètement. Commence par demander les informations indispensables, une question à la fois, puis produis un résultat clair, structuré et directement utilisable. Signale les limites et n'invente aucune information.";
+      hubLaunch(guide);
+    });
+    return;
   }
   if (name === "projects") {
     const projects = hubRead(HUB_PROJECTS_KEY, []);
