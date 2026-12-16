@@ -146,6 +146,7 @@ async function sendMessage(text) {
   }
 }
 
+window.novaSendMessage = sendMessage;
 
 async function generateImage() {
   const prompt = $("prompt").value.trim();
