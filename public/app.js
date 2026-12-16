@@ -115,6 +115,12 @@ async function sendMessage(text) {
   const message = rawMessage;
   const requestMessage = hubMemoryContext() + rawMessage;
   if (!message || busy) return;
+  if (!navigator.onLine) {
+    $("prompt").value = ""; $("prompt").style.height = "auto";
+    $("welcome").hidden = true; addMessage("user", message);
+    addMessage("assistant", hubOfflineReply(message));
+    return;
+  }
   if (!currentUser) { toast("Connecte-toi pour discuter avec NOVA."); return; }
   $("prompt").value = ""; $("prompt").style.height = "auto";
   $("welcome").hidden = true; addMessage("user", message);
