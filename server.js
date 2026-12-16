@@ -94,6 +94,8 @@ app.get("/api/health", (_req, res) => {
     imageGenerationConfigured: Boolean(process.env.NOVA_API_URL && process.env.NOVA_API_KEY),
     imageGenerationEndToEndTested: false,
     webSearchConfigured: false,
+    encyclopediaSearchConfigured: true,
+    weatherConfigured: true,
     voiceConfigured: false,
     fileAnalysisConfigured: false
   });
