@@ -156,6 +156,89 @@ async function generateImage() {
   finally { wait.remove(); busy = false; $("sendButton").disabled = false; $("generateButton").disabled = false; $("prompt").focus(); }
 }
 
+function formatStorageSize(bytes) {
+  if (bytes < 1024) return bytes + " o";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " Ko";
+  return (bytes / (1024 * 1024)).toFixed(1) + " Mo";
+}
+async function loadPersonalStorage() {
+  const status = $("storageStatus");
+  const list = $("storageFileList");
+  status.textContent = "Chargement de ton espace…";
+  list.innerHTML = "";
+  $("storageUploadButton").disabled = true;
+  try {
+    const response = await fetch(apiUrl("/api/storage"), { headers: await authHeaders() });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Stockage indisponible.");
+    const used = data.used || 0, quota = data.quota || 524288000;
+    $("storageUsage").textContent = formatStorageSize(used) + " utilisés sur 500 Mo · " + formatStorageSize(Math.max(0, quota - used)) + " disponibles";
+    $("storageMeterFill").style.width = Math.min(100, used / quota * 100) + "%";
+    status.textContent = (data.files || []).length ? "Tes fichiers privés" : "Ton espace est vide. Ajoute ton premier fichier !";
+    $("storageUploadButton").disabled = used >= quota;
+    for (const file of data.files || []) {
+      const row = document.createElement("div"); row.className = "storage-file";
+      const symbol = document.createElement("span"); symbol.className = "storage-file-icon"; symbol.textContent = "▤";
+      const info = document.createElement("div"); info.className = "storage-file-info";
+      const name = document.createElement("strong"); name.textContent = file.name;
+      const size = document.createElement("small"); size.textContent = formatStorageSize(file.size);
+      info.append(name, size);
+      const download = document.createElement("button"); download.type = "button"; download.title = "Télécharger"; download.textContent = "↓";
+      download.onclick = () => downloadPersonalFile(file);
+      const remove = document.createElement("button"); remove.type = "button"; remove.title = "Supprimer"; remove.textContent = "×";
+      remove.onclick = () => deletePersonalFile(file);
+      row.append(symbol, info, download, remove); list.appendChild(row);
+    }
+  } catch (error) {
+    status.textContent = error.message;
+    $("storageUsage").textContent = "500 Mo par compte";
+    $("storageMeterFill").style.width = "0%";
+    $("storageUploadButton").disabled = true;
+  }
+}
+async function uploadPersonalFile(file) {
+  if (!file) return;
+  if (file.size > 25 * 1024 * 1024) { toast("Un fichier ne peut pas dépasser 25 Mo."); return; }
+  if (file.size === 0) { toast("Ce fichier est vide."); return; }
+  $("storageUploadButton").disabled = true;
+  $("storageStatus").textContent = "Envoi de " + file.name + "…";
+  try {
+    const url = apiUrl("/api/storage/upload") + "?name=" + encodeURIComponent(file.name);
+    const response = await fetch(url, { method: "POST", headers: { "Authorization": "Bearer " + await currentUser.getIdToken(), "Content-Type": "application/octet-stream" }, body: file });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Envoi impossible.");
+    toast("Fichier ajouté à ton espace !");
+    await loadPersonalStorage();
+  } catch (error) {
+    $("storageStatus").textContent = error.message;
+    $("storageUploadButton").disabled = false;
+  }
+}
+async function downloadPersonalFile(file) {
+  try {
+    const response = await fetch(apiUrl("/api/storage/download/" + encodeURIComponent(file.id)), { headers: await authHeaders() });
+    if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.error || "Téléchargement impossible."); }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url; a.download = file.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  } catch (error) { toast(error.message); }
+}
+async function deletePersonalFile(file) {
+  if (!confirm("Supprimer définitivement « " + file.name + " » ?")) return;
+  try {
+    const response = await fetch(apiUrl("/api/storage/" + encodeURIComponent(file.id)), { method: "DELETE", headers: await authHeaders() });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Suppression impossible.");
+    toast("Fichier supprimé.");
+    await loadPersonalStorage();
+  } catch (error) { toast(error.message); }
+}
+function openPersonalStorage() {
+  if (!currentUser) { toast("Connecte-toi avec Google pour accéder à ton espace personnel."); return; }
+  $("storageDialog").showModal();
+  loadPersonalStorage();
+}
 function openApiPanel() {
   $("apiPanel").hidden = false;
   $("apiKeyResult").hidden = true;
@@ -212,6 +295,14 @@ async function revokeApiKey() {
   finally { $("apiRevokeButton").disabled = false; }
 }
 
+$("personalSpaceButton").onclick = openPersonalStorage;
+$("storageClose").onclick = () => $("storageDialog").close();
+$("storageUploadButton").onclick = () => $("storageFileInput").click();
+$("storageFileInput").addEventListener("change", async event => {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (file) await uploadPersonalFile(file);
+});
 $("historySearch").addEventListener("input", renderHistory);
 $("sendButton").onclick = () => sendMessage();
 $("generateButton").onclick = () => generateImage();
