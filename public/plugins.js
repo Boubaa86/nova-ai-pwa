@@ -35,7 +35,7 @@ function render() {
     card.className = "plugin-card" + (plugin.enabled ? " is-enabled" : "");
     const top = document.createElement("div"); top.className = "plugin-card-top";
     const icon = document.createElement("div"); icon.className = "plugin-icon";
-    icon.textContent = ({image_creator:"✧",personal_cloud:"▣",web_search:"⌕",file_analysis:"▤",code_interpreter:"⌘",weather:"☼"})[plugin.id] || "✦";
+    icon.textContent = ({image_creator:"✧",personal_cloud:"▣",web_search:"⌕",file_analysis:"▤",code_interpreter:"⌘",weather:"☼",nova_agent:"⚡",voice_advanced:"◖",video_vision:"▣",deep_research:"⌕",nova_studio:"▤",assistant_builder:"✦",smart_memory:"♡",scheduled_tasks:"◷",data_analysis:"▥",learning_mode:"✎"})[plugin.id] || "✦";
     const heading = document.createElement("div"); heading.className = "plugin-heading";
     const name = document.createElement("strong"); name.textContent = plugin.name;
     const category = document.createElement("small"); category.textContent = plugin.category;
