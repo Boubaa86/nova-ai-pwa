@@ -196,6 +196,14 @@
         <p>NOVA privilégiera les explications progressives, les indices et les questions pour t'aider à comprendre.</p>
         <label class="lab-check"><input type="checkbox" id="labLearningToggle"> Activer le mode apprentissage</label><p id="labLearningStatus" class="lab-status"></p>
       </details>
+      <details open><summary>⚡ Outils express — 12 fonctions</summary>
+        <p>Choisis une action : NOVA s'occupe du résumé, de la traduction, des révisions, des idées ou du code.</p>
+        <select id="labQuickMode" aria-label="Choisir un outil express">
+          <option value="summarize">Résumer un texte</option><option value="explain">Expliquer simplement</option><option value="translate">Traduire en français</option><option value="rewrite">Améliorer un texte</option><option value="brainstorm">Trouver des idées</option><option value="quiz">Créer un quiz interactif</option><option value="flashcards">Créer des fiches de révision</option><option value="plan">Construire un plan d'action</option><option value="code">Aide au développement</option><option value="correct">Corriger les fautes</option><option value="story">Écrire une histoire</option><option value="debate">Débat : pour et contre</option>
+        </select>
+        <textarea id="labQuickInput" rows="4" maxlength="8000" placeholder="Écris ton sujet ou colle ton texte ici…"></textarea>
+        <button class="api-generate-button" id="labQuickRun">Lancer avec NOVA ✦</button><p id="labQuickStatus" class="lab-status" aria-live="polite"></p>
+      </details>
       <div class="api-modal-foot">Version MVP : les rappels, assistants et mémoires sont stockés sur cet appareil. La recherche Web, l'analyse visuelle de vidéo et les rappels en arrière-plan nécessitent encore des services supplémentaires.</div>
     </div>
   </dialog>
