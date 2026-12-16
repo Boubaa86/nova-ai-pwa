@@ -98,9 +98,11 @@ export default {
    if (!prompt) return Response.json({error:"Décris l'image à créer."},{status:400});
    if (prompt.length > 1800) return Response.json({error:"Description trop longue (1 800 caractères maximum)."},{status:413});
    try {
-    const image = await env.AI.run(IMAGE_MODEL,{prompt,num_steps:4});
-    if (!image) return Response.json({error:"Le modèle d'image n'a rien renvoyé."},{status:502});
-    return new Response(image,{headers:{"Content-Type":"image/png","Cache-Control":"no-store","X-NOVA-Image-Model":IMAGE_MODEL}});
+    const result = await env.AI.run(IMAGE_MODEL,{prompt,steps:4});
+    if (!result || typeof result.image !== "string" || !result.image) return Response.json({error:"Le modèle d'image n'a rien renvoyé."},{status:502});
+    const binary = atob(result.image);
+    const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+    return new Response(bytes,{headers:{"Content-Type":"image/jpeg","Cache-Control":"no-store","X-NOVA-Image-Model":IMAGE_MODEL}});
    } catch(error) {
     const quota = /quota|neuron|daily limit|rate limit|limit exceeded/i.test(String(error?.message||""));
     return Response.json({error:quota?"Le quota gratuit de création d'images est atteint. Réessaie après son renouvellement.":"La création d'image est momentanément indisponible."},{status:quota?429:503});
