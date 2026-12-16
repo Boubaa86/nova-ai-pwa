@@ -511,6 +511,55 @@ onAuthStateChanged(auth, async user => {
   if (user) { $("authDialog").close(); await loadCloudConversations(); if (pendingApiPanel) { pendingApiPanel = false; openApiPanel(); } }
   else { conversations = JSON.parse(localStorage.getItem("nova_conversations") || "[]"); activeId = null; renderMessages(); }
 });
+
+async function prepareAgentPlan(event) {
+  event.preventDefault();
+  const task = $("agentTask").value.trim();
+  if (!task) return;
+  if (!currentUser) { toast("Connecte-toi pour utiliser NOVA Agent."); openAuthDialog(); return; }
+  const button = $("agentPlanButton");
+  const resultBox = $("agentResult");
+  button.disabled = true;
+  button.textContent = "NOVA prépare…";
+  resultBox.textContent = "Analyse de ta mission…";
+  try {
+    const response = await fetch(apiUrl("/api/agent/plan"), {
+      method: "POST",
+      headers: await authHeaders(),
+      body: JSON.stringify({ task })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Planification impossible.");
+    resultBox.replaceChildren();
+    const title = document.createElement("h3"); title.textContent = data.title;
+    const summary = document.createElement("p"); summary.textContent = data.summary;
+    const list = document.createElement("ol"); list.className = "agent-steps";
+    for (const step of data.steps) {
+      const item = document.createElement("li");
+      const heading = document.createElement("strong"); heading.textContent = step.title;
+      const detail = document.createElement("p"); detail.textContent = step.detail;
+      const approval = document.createElement("small"); approval.textContent = step.needsApproval ? "Ton accord sera nécessaire" : "Étape préparatoire";
+      item.append(heading, detail, approval); list.append(item);
+    }
+    const notice = document.createElement("p"); notice.className = "agent-notice"; notice.textContent = data.notice;
+    resultBox.append(title, summary, list, notice);
+  } catch (error) {
+    resultBox.textContent = error.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = "✦ Préparer le plan";
+  }
+}
+$("agentOpenButton")?.addEventListener("click", () => {
+  $("agentDialog").showModal();
+  $("agentTask").focus();
+});
+$("agentClose")?.addEventListener("click", () => $("agentDialog").close());
+$("agentDialog")?.addEventListener("click", event => {
+  if (event.target === $("agentDialog")) $("agentDialog").close();
+});
+$("agentForm")?.addEventListener("submit", prepareAgentPlan);
+
 renderMessages();
 fetch(apiUrl("/api/health")).then(r => r.json()).then(data => {
   $("modelState").textContent = data.modelConfigured ? "NOVA AI · prête" : "NOVA AI · à relier";
