@@ -16,6 +16,8 @@
     <aside class="sidebar" id="sidebar">
       <div class="brand"><div class="brand-mark">✦</div><div><strong>NOVA</strong><small>AI ASSISTANT</small></div></div>
       <button class="new-chat" id="newChat">＋ Nouvelle discussion</button>
+      <a class="project-site-link" href="/projet.html"><span>⌂</span><span><strong>Découvrir le projet</strong><small>Présentation de NOVA AI</small></span><b>↗</b></a>
+      <button class="nova-hub-button" id="novaHubButton"><span>✦</span><span><strong>NOVA LAB</strong><small>10 espaces + outils</small></span><b>↗</b></button>
       <button class="personal-space-button" id="personalSpaceButton"><span>▣</span> Mon espace personnel <small>500 Mo</small></button>
       <button class="api-access-button" id="apiAccessButton"><span class="api-button-icon">⌘</span><span><strong>Obtenir une clé API</strong><small>Accès développeur NOVA</small></span><span class="api-arrow">↗</span></button>
       <div class="side-label">CONVERSATIONS</div>
@@ -125,6 +127,17 @@
       <div class="api-modal-foot">Une clé active par compte · Révocable à tout moment</div>
     </div>
   </dialog>
+  <dialog class="nova-hub-dialog" id="novaHubDialog">
+    <div class="nova-hub-shell">
+      <header class="nova-hub-header">
+        <div><div class="eyebrow">NOVA AI WORKSPACE</div><h2>✦ NOVA LAB</h2><p>Des outils concrets pour apprendre, créer et avancer.</p></div>
+        <button class="dialog-close" id="novaHubClose" aria-label="Fermer">×</button>
+      </header>
+      <div class="nova-hub-content" id="novaHubContent"></div>
+      <footer class="nova-hub-footer"><span>Les fonctions locales restent sur cet appareil.</span><button type="button" id="novaHubHome">← Tous les outils</button></footer>
+    </div>
+  </dialog>
+  <input id="novaHubFileInput" type="file" accept=".txt,.md,.csv,.json,.html,.xml,.js,.css,.py,.log,text/plain,application/json" hidden>
   <div class="toast" id="toast" role="status"></div>
   <script type="module" src="/app.js"></script>
 </body>
