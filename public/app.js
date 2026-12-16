@@ -14,6 +14,7 @@ let driveFolderId = null;
 const API_BASE = (window.NOVA_API_BASE_URL || "").replace(/\/$/, "");
 const apiUrl = path => API_BASE + path;
 let currentUser = null;
+window.novaGetAuthToken = async () => currentUser ? currentUser.getIdToken() : null;
 let pendingApiPanel = false;
 let busy = false;
 let conversations = JSON.parse(localStorage.getItem("nova_conversations") || "[]");
@@ -120,10 +121,23 @@ async function sendMessage(text) {
   const wait = document.createElement("div"); wait.className = "message"; wait.innerHTML = '<div class="message-avatar">✦</div><div class="bubble typing">NOVA réfléchit…</div>';
   $("messages").appendChild(wait); $("chatArea").scrollTop = $("chatArea").scrollHeight;
   try {
-    const response = await fetch(apiUrl("/api/chat"), { method: "POST", headers: await authHeaders(), body: JSON.stringify({ message }) });
+    const labPrefs = (() => { try { return JSON.parse(localStorage.getItem("nova_labs_settings") || "{}"); } catch { return {}; } })();
+    const activeAssistant = (labPrefs.assistants || []).find(item => item.id === labPrefs.activeAssistant);
+    const contextParts = [];
+    if (activeAssistant) contextParts.push("Consignes de l'assistant personnalisé (" + activeAssistant.name + ") : " + activeAssistant.instructions);
+    if (labPrefs.learningMode) contextParts.push("MODE APPRENTISSAGE : explique progressivement, pose des questions utiles, donne des indices avant la solution complète et adapte-toi au niveau de l'utilisateur.");
+    if (labPrefs.memory) contextParts.push("Mémoire locale fournie par l'utilisateur (à utiliser seulement si pertinente) : " + labPrefs.memory);
+    const enrichedMessage = contextParts.length ? contextParts.join("\n\n") + "\n\nDemande : " + message : message;
+    const response = await fetch(apiUrl("/api/chat"), { method: "POST", headers: await authHeaders(), body: JSON.stringify({ message: enrichedMessage }) });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Erreur de connexion.");
     addMessage("assistant", data.response || "Je n'ai pas reçu de réponse.");
+    if (labPrefs.voiceOutput && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(data.response || "");
+      utterance.lang = "fr-FR";
+      window.speechSynthesis.speak(utterance);
+    }
     $("modelState").textContent = data.model || "NOVA MODEL";
   } catch (error) {
     addMessage("assistant", "Je n'arrive pas à répondre pour le moment. " + error.message);
