@@ -100,7 +100,24 @@ app.get("/api/health", (_req, res) => {
 });
 
 
-app.post("/api/generate", requireFirebaseUser, async (req, res) => {
+function requireEnabledPlugin(pluginId) {
+  return async (req, res, next) => {
+    try {
+      const ref = db().collection("nova_user_plugins").doc(req.user.uid);
+      const snapshot = await ref.get();
+      const enabled = snapshot.exists && Array.isArray(snapshot.data().enabled)
+        ? snapshot.data().enabled
+        : ["image_creator", "personal_cloud"];
+      if (!enabled.includes(pluginId)) return res.status(403).json({ error: "Ce plugin est désactivé dans ton Centre de plugins." });
+      next();
+    } catch (error) {
+      console.error("Plugin permission check error:", error.message);
+      res.status(503).json({ error: "Impossible de vérifier les autorisations du plugin." });
+    }
+  };
+}
+
+app.post("/api/generate", requireFirebaseUser, requireEnabledPlugin("image_creator"), async (req, res) => {
   const prompt = typeof req.body.prompt === "string" ? req.body.prompt.trim() : "";
   if (!prompt) return res.status(400).json({ error: "Décris l'image à créer." });
   if (prompt.length > 1800) return res.status(413).json({ error: "Description trop longue (1 800 caractères maximum)." });
