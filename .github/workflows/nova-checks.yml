@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, ultimate-phase-1-5, feature/nova-plugin-center]
+    branches: [main, ultimate-phase-1-5, feature/nova-plugin-center, feature/nova-agent-foundation]
 
 jobs:
   syntax-and-dependencies:
@@ -20,6 +20,7 @@ jobs:
         run: |
           node --check server.js
           node --check plugins-router.js
+          node --check server.js
       - name: Check browser module JavaScript
         run: |
           node --input-type=module --check < public/app.js
