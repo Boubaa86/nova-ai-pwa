@@ -58,3 +58,25 @@ Ne publie jamais de clé privée, mot de passe, clé de compte de service ou sec
 ### Sauvegarde avant évolution
 
 La branche `backup/pre-ultimate-upgrade-2026-12-16` conserve le code de production tel qu'il était avant les changements de cette évolution. Les nouveaux changements sont isolés dans `ultimate-phase-1-5` et ne sont pas publiés sur le site tant qu'ils ne sont pas validés.
+
+
+## Espace personnel NOVA — quota 500 Mo
+
+Le frontend et les routes authentifiées de l'espace personnel sont ajoutés :
+- consultation du quota et de la liste des fichiers ;
+- dépôt de fichiers (25 Mo maximum par fichier) ;
+- téléchargement et suppression ;
+- séparation stricte par UID Firebase, avec les fichiers stockés sous un préfixe propre à chaque compte ;
+- quota serveur de 500 Mio par compte, calculé sur les objets existants avant chaque dépôt.
+
+### Activation nécessaire du stockage R2
+
+Le stockage de fichiers n'est pas encore activé sur le compte Cloudflare. L'API Cloudflare a répondu : « Please enable R2 through the Cloudflare Dashboard » (HTTP 403). Tant que R2 n'est pas activé et que le bucket `nova-ai-personal-files` n'est pas créé, l'interface affichera le stockage comme indisponible et aucun fichier ne sera envoyé.
+
+Après activation :
+1. Créer le bucket privé `nova-ai-personal-files` (juridiction EU si disponible).
+2. Ajouter au Worker `nova-ai-inference` un binding R2 nommé `NOVA_FILES` vers ce bucket.
+3. Déployer le code source `cloudflare/worker.js` sur ce Worker, en conservant le secret `NOVA_WORKER_SECRET` et le binding AI existants.
+4. Vérifier `/health` : `personalStorageConfigured` doit être `true`.
+
+Ne pas activer de domaine public R2 : les fichiers doivent passer par les routes NOVA authentifiées.
