@@ -50,6 +50,7 @@
       <footer class="composer-wrap">
         <div class="composer">
           <textarea id="prompt" rows="1" placeholder="Écris ton message à NOVA…" maxlength="8000"></textarea>
+          <button id="agentOpenButton" class="generate-button" aria-label="NOVA Agent" title="Préparer une mission">⚡</button>
           <button id="generateButton" class="generate-button" aria-label="Créer une image" title="Créer une image">✧</button>
           <button id="sendButton" class="send-button" aria-label="Envoyer">↑</button>
         </div>
@@ -136,6 +137,21 @@
       <button class="api-generate-button" id="apiCreateButton">✦ Générer ma clé API</button>
       <button class="api-revoke-button" id="apiRevokeButton" hidden>Révoquer ma clé actuelle</button>
       <div class="api-modal-foot">Une clé active par compte · Révocable à tout moment</div>
+    </div>
+  </dialog>
+  <dialog class="api-dialog" id="agentDialog">
+    <div class="api-dialog-card agent-dialog-card">
+      <button class="dialog-close" id="agentClose" aria-label="Fermer">×</button>
+      <div class="api-modal-icon">⚡</div>
+      <div class="eyebrow">NOVA AGENT · BETA</div>
+      <h2>Préparer une mission</h2>
+      <p class="api-description">Décris ton objectif. NOVA le découpera en étapes et indiquera celles qui demandent ton accord.</p>
+      <form id="agentForm">
+        <textarea id="agentTask" rows="3" maxlength="3000" placeholder="Ex. : aide-moi à organiser un projet de site web…" required></textarea>
+        <button class="api-generate-button" id="agentPlanButton" type="submit">✦ Préparer le plan</button>
+      </form>
+      <div id="agentResult" class="agent-result" aria-live="polite"></div>
+      <div class="api-modal-foot">Version initiale : planification uniquement. Aucune action externe n'est lancée automatiquement.</div>
     </div>
   </dialog>
   <div class="toast" id="toast" role="status"></div>
