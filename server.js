@@ -91,7 +91,7 @@ app.get("/api/health", (_req, res) => {
     authenticationConfigured: firebaseReady,
     apiKeyServiceConfigured: firebaseReady,
     conversationSyncConfigured: firebaseReady,
-    imageGenerationConfigured: Boolean(process.env.NOVA_API_URL && process.env.NOVA_API_KEY),
+    imageGenerationConfigured: false,
     webSearchConfigured: false,
     voiceConfigured: false,
     fileAnalysisConfigured: false
@@ -145,8 +145,9 @@ app.get("/api/conversations", requireFirebaseUser, async (req, res) => {
 
 app.put("/api/conversations/:id", requireFirebaseUser, async (req, res) => {
   const id = String(req.params.id || "");
-  const title = typeof req.body.title === "string" ? req.body.title.trim().slice(0, 80) : "Nouvelle discussion";
-  const messages = req.body.messages;
+  const body = req.body || {};
+  const title = typeof body.title === "string" ? body.title.trim().slice(0, 80) : "Nouvelle discussion";
+  const messages = body.messages;
   if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return res.status(400).json({ error: "Identifiant de conversation invalide." });
   if (!Array.isArray(messages) || messages.length > 200) return res.status(400).json({ error: "Historique invalide ou trop long." });
   const cleanMessages = [];
