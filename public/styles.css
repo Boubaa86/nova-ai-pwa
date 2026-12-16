@@ -46,3 +46,52 @@
 .plugin-toggle{padding:7px 10px;border:1px solid #2e6077;border-radius:8px;background:#142b3b;color:#bceefa;font-size:10px;font-weight:700}
 .plugin-toggle.on{border-color:#317c70;background:#12352f;color:#a6f1dc}
 .plugin-toggle:disabled{opacity:.42;cursor:not-allowed}
+
+
+/* NOVA Agent mission planner */
+.agent-dialog-card{max-height:min(88vh,900px);overflow:auto}
+.agent-dialog-card #agentTask{width:100%;box-sizing:border-box;resize:vertical;min-height:86px;padding:12px;border:1px solid #2a4359;border-radius:10px;background:#09121d;color:#e8f5ff;font:inherit;font-size:13px;margin:10px 0}
+.agent-result{margin-top:14px;text-align:left;color:#c5d7e7;font-size:12px;line-height:1.55}
+.agent-result h3{color:#eafaff;margin:8px 0}
+.agent-steps{padding-left:22px;display:flex;flex-direction:column;gap:12px}
+.agent-steps li{padding:10px 12px;border:1px solid #263d51;border-radius:10px;background:#0b1724}
+.agent-steps li strong{color:#dffaff}
+.agent-steps li p{margin:5px 0;color:#a9bdcf}
+.agent-steps li small{color:#79d8d0}
+.agent-notice{padding:10px;border-left:3px solid #41cde6;background:#102234;color:#a9e8f2;border-radius:5px}
+
+
+/* NOVA Lab */
+.labs-dialog .labs-card{max-height:min(90vh,980px);overflow:auto}
+.labs-dialog details{margin:10px 0;padding:12px;border:1px solid #263d51;border-radius:11px;background:#0b1521;text-align:left}
+.labs-dialog summary{cursor:pointer;color:#dffaff;font-size:13px;font-weight:700}
+.labs-dialog details p{color:#9eb3c7;font-size:11px;line-height:1.5}
+.labs-dialog input:not([type=checkbox]),.labs-dialog textarea{width:100%;box-sizing:border-box;margin:7px 0;padding:10px;border:1px solid #2a4359;border-radius:9px;background:#08121d;color:#e8f5ff;font:inherit;font-size:12px}
+.labs-dialog input[type=file]{font-size:10px}
+.labs-dialog video,.labs-dialog .lab-preview{display:block;width:100%;max-height:250px;object-fit:contain;margin:10px 0;border-radius:10px;background:#05090e}
+.lab-check{display:flex;align-items:center;gap:8px;margin:12px 0;color:#b9cddd;font-size:11px}
+.lab-status{color:#84d7e5!important;white-space:pre-wrap}
+.lab-result{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border:1px solid #233b50;border-radius:9px;background:#08121d;color:#b9d1e4;font-size:11px}
+.lab-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid #203448;color:#b8cddd;font-size:11px}
+.lab-row span{flex:1;min-width:100px}
+.lab-row .api-generate-button{width:auto;margin:0;padding:7px 9px}
+.labs-dialog a{display:inline-block;margin:8px;color:#7ce6f5}
+
+/* NOVA settings center */
+.account-actions{display:flex;align-items:center;gap:7px}.account-actions .profile-button{min-width:0;flex:1}.settings-button{width:37px;height:37px;flex-shrink:0;border:1px solid #2b4357;border-radius:11px;background:#111b28;color:#8cecff;font-size:20px;transition:.18s}.settings-button:hover{border-color:var(--cyan);background:#173246;transform:rotate(25deg)}
+.settings-dialog{width:min(760px,calc(100vw - 24px));max-height:min(88dvh,850px);overflow:visible}.settings-card{position:relative;padding:28px 28px 20px;background:radial-gradient(ellipse at 95% 0%,#1b496033,transparent 42%),#0b111c;text-align:left;max-height:min(88dvh,850px);overflow:auto;border-radius:22px}.settings-card h2{font-size:29px;margin:8px 0}.settings-card>.api-description{max-width:570px}.settings-tabs{display:flex;gap:7px;overflow-x:auto;padding:16px 0 12px;border-bottom:1px solid var(--line);scrollbar-width:thin}.settings-tab{white-space:nowrap;border:1px solid transparent;border-radius:9px;padding:9px 11px;background:transparent;color:#9eb0c4;font-size:12px}.settings-tab.active,.settings-tab:hover{background:#142b3b;border-color:#28546b;color:#bff7ff}.settings-panel{display:none;padding:17px 2px 6px}.settings-panel.active{display:block}.settings-panel h3{margin:0 0 12px;font-size:16px}.settings-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:13px 3px;border-bottom:1px solid #1b2938;cursor:pointer}.settings-row span{display:flex;flex-direction:column;gap:4px}.settings-row strong,.settings-info strong{font-size:13px;font-weight:650}.settings-row small,.settings-info small{font-size:11px;line-height:1.45;color:#8497ac}.settings-row select{max-width:145px;background:#111d2a;color:#eaf6ff;border:1px solid #30445a;border-radius:8px;padding:8px;font-size:12px}.settings-row input[type=checkbox]{width:19px;height:19px;accent-color:#52dff3;flex-shrink:0}.settings-info{display:flex;flex-direction:column;gap:5px;padding:13px;margin:9px 0;border:1px solid #22364a;border-radius:10px;background:#0d1723}.settings-secondary,.settings-danger{width:100%;margin-top:10px;padding:11px;border:1px solid #2a5269;border-radius:9px;background:#102638;color:#c9f8ff;font-size:12px}.settings-danger{border-color:#663443;background:#28151e;color:#ffcbd5}.settings-hint{font-size:11px;line-height:1.5;color:#8296aa}.settings-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}.settings-footer span{font-size:10px;color:#7f98aa}.settings-done{padding:9px 18px;border:0;border-radius:9px;background:linear-gradient(110deg,#5de9f5,#498eff);color:#06121b;font-weight:750}.settings-hide-suggestions .suggestions{display:none}
+:root[data-accent=blue]{--cyan:#6ba7ff}:root[data-accent=violet]{--cyan:#c19aff}:root[data-accent=green]{--cyan:#75e6a5}
+:root[data-text-size=small] body{font-size:13px}:root[data-text-size=large] body{font-size:17px}
+:root[data-theme=light]{color-scheme:light;--bg:#f4f7fb;--panel:#fff;--panel2:#edf2f8;--line:#d7e0eb;--text:#142033;--muted:#607086}
+:root[data-theme=light] body,:root[data-theme=light] .main{background:#f4f7fb;color:#142033}:root[data-theme=light] .sidebar{background:#eaf0f7}:root[data-theme=light] .composer,:root[data-theme=light] .bubble,:root[data-theme=light] .history-search{background:#fff;color:#142033;border-color:#d0dbe8}:root[data-theme=light] .settings-card,:root[data-theme=light] .api-dialog-card{background:#fff;color:#142033}:root[data-theme=light] .settings-row small,:root[data-theme=light] .settings-info small{color:#607086}
+:root[data-reduced-motion=true] *,:root[data-reduced-motion=true] *::before,:root[data-reduced-motion=true] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+@media(max-width:560px){.settings-card{padding:25px 16px 16px}.settings-dialog{width:calc(100vw - 14px)}.settings-tabs{margin-right:-4px}.settings-row{gap:9px}.settings-row select{max-width:125px}}
+
+/* Functional NOVA plugin mini-tools */
+.plugin-inline-tool{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;width:100%;margin-top:10px;padding-top:10px;border-top:1px solid #223449}
+.plugin-inline-tool input{min-width:0;width:100%;padding:9px 10px;border:1px solid #2b4358;border-radius:8px;background:#080f18;color:#eaf7ff;font-size:12px}
+.plugin-inline-tool>button{padding:8px 11px;border:1px solid #2d7189;border-radius:8px;background:#123346;color:#c9f8ff;font-size:11px}
+.plugin-tool-output{grid-column:1/-1;color:#c5d5e4;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.plugin-tool-output p{margin:5px 0}.plugin-tool-output small{color:#8199ad}
+.plugin-search-result{padding:8px 0;border-top:1px solid #223449}.plugin-search-result a{color:#72e8ff;font-weight:650;text-decoration:none}.plugin-search-result a:hover{text-decoration:underline}.plugin-search-result p{color:#9eafc1;font-size:11px;margin:4px 0 0}
+@media(max-width:560px){.plugin-inline-tool{grid-template-columns:1fr}.plugin-inline-tool>button{width:100%}}

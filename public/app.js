@@ -14,6 +14,7 @@ let driveFolderId = null;
 const API_BASE = (window.NOVA_API_BASE_URL || "").replace(/\/$/, "");
 const apiUrl = path => API_BASE + path;
 let currentUser = null;
+window.novaGetAuthToken = async () => currentUser ? currentUser.getIdToken() : null;
 let pendingApiPanel = false;
 let busy = false;
 let conversations = JSON.parse(localStorage.getItem("nova_conversations") || "[]");
@@ -120,10 +121,24 @@ async function sendMessage(text) {
   const wait = document.createElement("div"); wait.className = "message"; wait.innerHTML = '<div class="message-avatar">✦</div><div class="bubble typing">NOVA réfléchit…</div>';
   $("messages").appendChild(wait); $("chatArea").scrollTop = $("chatArea").scrollHeight;
   try {
-    const response = await fetch(apiUrl("/api/chat"), { method: "POST", headers: await authHeaders(), body: JSON.stringify({ message }) });
+    const labPrefs = (() => { try { return JSON.parse(localStorage.getItem("nova_labs_settings") || "{}"); } catch { return {}; } })();
+    const activeAssistant = (labPrefs.assistants || []).find(item => item.id === labPrefs.activeAssistant);
+    const contextParts = [];
+    if (activeAssistant) contextParts.push("Consignes de l'assistant personnalisé (" + activeAssistant.name + ") : " + activeAssistant.instructions);
+    if (labPrefs.learningMode) contextParts.push("MODE APPRENTISSAGE : explique progressivement, pose des questions utiles, donne des indices avant la solution complète et adapte-toi au niveau de l'utilisateur.");
+    if (labPrefs.memory) contextParts.push("Mémoire locale fournie par l'utilisateur (à utiliser seulement si pertinente) : " + labPrefs.memory);
+    const enrichedMessage = contextParts.length ? contextParts.join("\n\n") + "\n\nDemande : " + message : message;
+    const response = await fetch(apiUrl("/api/chat"), { method: "POST", headers: await authHeaders(), body: JSON.stringify({ message: enrichedMessage }) });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Erreur de connexion.");
     addMessage("assistant", data.response || "Je n'ai pas reçu de réponse.");
+    if ((novaSettings.voiceOutput || labPrefs.voiceOutput) && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(data.response || "");
+      utterance.lang = novaSettings.language === "en" ? "en-US" : "fr-FR";
+      utterance.rate = Number(novaSettings.voiceRate || 1);
+      window.speechSynthesis.speak(utterance);
+    }
     $("modelState").textContent = data.model || "NOVA MODEL";
   } catch (error) {
     addMessage("assistant", "Je n'arrive pas à répondre pour le moment. " + error.message);
@@ -132,6 +147,7 @@ async function sendMessage(text) {
   }
 }
 
+window.novaSendMessage = sendMessage;
 
 async function generateImage() {
   const prompt = $("prompt").value.trim();
@@ -511,6 +527,106 @@ onAuthStateChanged(auth, async user => {
   if (user) { $("authDialog").close(); await loadCloudConversations(); if (pendingApiPanel) { pendingApiPanel = false; openApiPanel(); } }
   else { conversations = JSON.parse(localStorage.getItem("nova_conversations") || "[]"); activeId = null; renderMessages(); }
 });
+
+async function prepareAgentPlan(event) {
+  event.preventDefault();
+  const task = $("agentTask").value.trim();
+  if (!task) return;
+  if (!currentUser) { toast("Connecte-toi pour utiliser NOVA Agent."); openAuthDialog(); return; }
+  const button = $("agentPlanButton");
+  const resultBox = $("agentResult");
+  button.disabled = true;
+  button.textContent = "NOVA prépare…";
+  resultBox.textContent = "Analyse de ta mission…";
+  try {
+    const response = await fetch(apiUrl("/api/agent/plan"), {
+      method: "POST",
+      headers: await authHeaders(),
+      body: JSON.stringify({ task })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Planification impossible.");
+    resultBox.replaceChildren();
+    const title = document.createElement("h3"); title.textContent = data.title;
+    const summary = document.createElement("p"); summary.textContent = data.summary;
+    const list = document.createElement("ol"); list.className = "agent-steps";
+    for (const step of data.steps) {
+      const item = document.createElement("li");
+      const heading = document.createElement("strong"); heading.textContent = step.title;
+      const detail = document.createElement("p"); detail.textContent = step.detail;
+      const approval = document.createElement("small"); approval.textContent = step.needsApproval ? "Ton accord sera nécessaire" : "Étape préparatoire";
+      item.append(heading, detail, approval); list.append(item);
+    }
+    const notice = document.createElement("p"); notice.className = "agent-notice"; notice.textContent = data.notice;
+    resultBox.append(title, summary, list, notice);
+  } catch (error) {
+    resultBox.textContent = error.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = "✦ Préparer le plan";
+  }
+}
+$("agentOpenButton")?.addEventListener("click", () => {
+  $("agentDialog").showModal();
+  $("agentTask").focus();
+});
+$("agentClose")?.addEventListener("click", () => $("agentDialog").close());
+$("agentDialog")?.addEventListener("click", event => {
+  if (event.target === $("agentDialog")) $("agentDialog").close();
+});
+$("agentForm")?.addEventListener("submit", prepareAgentPlan);
+
+
+const SETTINGS_KEY = "nova_preferences_v1";
+const defaultSettings = {language:"fr",enterSend:true,suggestions:true,reducedMotion:false,theme:"dark",accent:"cyan",textSize:"medium",learning:false,voiceOutput:false,voiceRate:"1",notifications:false};
+function readSettings(){try{return {...defaultSettings,...JSON.parse(localStorage.getItem(SETTINGS_KEY)||"{}")};}catch{return {...defaultSettings};}}
+let novaSettings=readSettings();
+function applySettings(){
+ document.documentElement.dataset.theme=novaSettings.theme;
+ document.documentElement.dataset.accent=novaSettings.accent;
+ document.documentElement.dataset.textSize=novaSettings.textSize;
+ document.documentElement.dataset.reducedMotion=String(Boolean(novaSettings.reducedMotion));
+ const welcome=$("welcome"); if(welcome) welcome.classList.toggle("settings-hide-suggestions",!novaSettings.suggestions);
+}
+function saveSettings(){
+ localStorage.setItem(SETTINGS_KEY,JSON.stringify(novaSettings));
+ applySettings();
+ $("settingsSaved").textContent="Enregistré ✓";
+}
+function openSettings(){
+ const fields={settingLanguage:"language",settingEnterSend:"enterSend",settingSuggestions:"suggestions",settingReducedMotion:"reducedMotion",settingTheme:"theme",settingAccent:"accent",settingTextSize:"textSize",settingLearning:"learning",settingVoiceOutput:"voiceOutput",settingVoiceRate:"voiceRate",settingNotifications:"notifications"};
+ for(const [id,key] of Object.entries(fields)){const el=$(id);if(el){if(el.type==="checkbox")el.checked=Boolean(novaSettings[key]);else el.value=novaSettings[key];}}
+ $("settingsAccount").textContent=currentUser?.email||currentUser?.displayName||"Non connecté";
+ fetch(apiUrl("/api/health")).then(r=>r.json()).then(d=>$("settingsServer").textContent=d.modelConfigured?"Connecté · "+(d.model||"NOVA AI"):"Modèle à configurer").catch(()=>$("settingsServer").textContent="Indisponible");
+ $("settingsDialog").showModal();
+}
+$("settingsOpen")?.addEventListener("click",openSettings);
+$("settingsClose")?.addEventListener("click",()=>$("settingsDialog").close());
+$("settingsDone")?.addEventListener("click",()=>$("settingsDialog").close());
+$("settingsDialog")?.addEventListener("click",e=>{if(e.target===$("settingsDialog"))$("settingsDialog").close();});
+document.querySelectorAll("[data-settings-tab]").forEach(button=>button.addEventListener("click",()=>{
+ document.querySelectorAll("[data-settings-tab]").forEach(b=>b.classList.toggle("active",b===button));
+ document.querySelectorAll("[data-settings-panel]").forEach(panel=>panel.classList.toggle("active",panel.dataset.settingsPanel===button.dataset.settingsTab));
+}));
+const settingMap={settingLanguage:"language",settingEnterSend:"enterSend",settingSuggestions:"suggestions",settingReducedMotion:"reducedMotion",settingTheme:"theme",settingAccent:"accent",settingTextSize:"textSize",settingLearning:"learning",settingVoiceOutput:"voiceOutput",settingVoiceRate:"voiceRate",settingNotifications:"notifications"};
+for(const [id,key] of Object.entries(settingMap))$(id)?.addEventListener("change",e=>{novaSettings[key]=e.target.type==="checkbox"?e.target.checked:e.target.value;saveSettings();});
+$("settingsNotificationTest")?.addEventListener("click",async()=>{
+ if(!("Notification" in window)){toast("Les notifications ne sont pas prises en charge ici.");return;}
+ try{const permission=await Notification.requestPermission();novaSettings.notifications=permission==="granted";$("settingNotifications").checked=novaSettings.notifications;saveSettings();if(novaSettings.notifications)new Notification("NOVA AI",{body:"Les notifications sont activées."});else toast("Autorisation de notification refusée.");}catch{toast("Impossible d'activer les notifications.");}
+});
+$("settingsExport")?.addEventListener("click",()=>{
+ const blob=new Blob([JSON.stringify({exportedAt:new Date().toISOString(),conversations},null,2)],{type:"application/json"});
+ const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="nova-conversations.json";a.click();URL.revokeObjectURL(url);
+});
+$("settingsClearHistory")?.addEventListener("click",()=>{
+ if(!confirm("Effacer toutes les discussions enregistrées localement sur cet appareil ?"))return;
+ conversations=[];activeId=null;localStorage.removeItem("nova_conversations");renderMessages();toast("Historique local effacé.");
+});
+$("prompt")?.addEventListener("keydown",event=>{
+ if(event.key==="Enter"&&!event.shiftKey&&novaSettings.enterSend){event.preventDefault();sendMessage();}
+});
+applySettings();
+
 renderMessages();
 fetch(apiUrl("/api/health")).then(r => r.json()).then(data => {
   $("modelState").textContent = data.modelConfigured ? "NOVA AI · prête" : "NOVA AI · à relier";

@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, ultimate-phase-1-5, feature/nova-plugin-center]
+    branches: [main, ultimate-phase-1-5, feature/nova-plugin-center, feature/nova-agent-foundation]
 
 jobs:
   syntax-and-dependencies:
@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
       - name: Install dependencies
         run: npm install
       - name: Check backend JavaScript
@@ -24,6 +24,7 @@ jobs:
         run: |
           node --input-type=module --check < public/app.js
           node --input-type=module --check < public/plugins.js
+          node --input-type=module --check < public/labs.js
       - name: Verify required app files
         run: |
           test -s public/index.html

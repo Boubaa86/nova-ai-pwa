@@ -16,6 +16,7 @@
     <aside class="sidebar" id="sidebar">
       <div class="brand"><div class="brand-mark">✦</div><div><strong>NOVA</strong><small>AI ASSISTANT</small></div></div>
       <button class="new-chat" id="newChat">＋ Nouvelle discussion</button>
+      <button class="personal-space-button" id="labsOpenButton"><span>✦</span> NOVA Lab <small>9 outils</small></button>
       <button class="personal-space-button" id="personalSpaceButton"><span>▣</span> Mon espace personnel <small>500 Mo</small></button>
       <button class="plugins-access-button" id="pluginsAccessButton"><span>✧</span><span><strong>Explorer les plugins</strong><small>Ajouter des outils à NOVA</small></span><span class="api-arrow">↗</span></button>
       <button class="api-access-button" id="apiAccessButton"><span class="api-button-icon">⌘</span><span><strong>Obtenir une clé API</strong><small>Accès développeur NOVA</small></span><span class="api-arrow">↗</span></button>
@@ -24,7 +25,7 @@
       <div id="history" class="history"></div>
       <div class="sidebar-bottom">
         <div class="model-pill"><span class="pulse"></span><span id="modelState">NOVA AI · vérification…</span></div>
-        <button class="profile-button" id="profileButton"><span class="avatar" id="avatar">N</span><span id="userLabel">Non connecté</span><span class="dots">•••</span></button>
+        <div class="account-actions"><button class="settings-button" id="settingsOpen" aria-label="Ouvrir les paramètres" title="Paramètres">⚙</button><button class="profile-button" id="profileButton"><span class="avatar" id="avatar">N</span><span id="userLabel">Non connecté</span><span class="dots">•••</span></button></div>
       </div>
     </aside>
     <main class="main">
@@ -50,6 +51,7 @@
       <footer class="composer-wrap">
         <div class="composer">
           <textarea id="prompt" rows="1" placeholder="Écris ton message à NOVA…" maxlength="8000"></textarea>
+          <button id="agentOpenButton" class="generate-button" aria-label="NOVA Agent" title="Préparer une mission">⚡</button>
           <button id="generateButton" class="generate-button" aria-label="Créer une image" title="Créer une image">✧</button>
           <button id="sendButton" class="send-button" aria-label="Envoyer">↑</button>
         </div>
@@ -57,6 +59,62 @@
       </footer>
     </main>
   </div>
+
+  <dialog class="api-dialog settings-dialog" id="settingsDialog">
+    <div class="settings-card">
+      <button class="dialog-close" id="settingsClose" aria-label="Fermer">×</button>
+      <div class="eyebrow">NOVA AI · PRÉFÉRENCES</div><h2>Paramètres</h2>
+      <p class="api-description">Personnalise NOVA selon tes habitudes. Tes préférences sont enregistrées sur cet appareil.</p>
+      <nav class="settings-tabs" aria-label="Catégories des paramètres">
+        <button type="button" class="settings-tab active" data-settings-tab="general">⚙ Général</button>
+        <button type="button" class="settings-tab" data-settings-tab="personalization">✦ Personnalisation</button>
+        <button type="button" class="settings-tab" data-settings-tab="voice">🎙 Voix</button>
+        <button type="button" class="settings-tab" data-settings-tab="notifications">♧ Notifications</button>
+        <button type="button" class="settings-tab" data-settings-tab="privacy">🔒 Données & confidentialité</button>
+        <button type="button" class="settings-tab" data-settings-tab="about">ⓘ À propos</button>
+      </nav>
+      <section class="settings-panel active" data-settings-panel="general">
+        <h3>Général</h3>
+        <label class="settings-row"><span><strong>Langue</strong><small>Langue de l'interface et des réponses</small></span><select id="settingLanguage"><option value="fr">Français</option><option value="en">English</option><option value="es">Español</option></select></label>
+        <label class="settings-row"><span><strong>Envoyer avec Entrée</strong><small>Maj + Entrée pour passer à la ligne</small></span><input id="settingEnterSend" type="checkbox" checked></label>
+        <label class="settings-row"><span><strong>Afficher les suggestions</strong><small>Raccourcis sur l'écran d'accueil</small></span><input id="settingSuggestions" type="checkbox" checked></label>
+        <label class="settings-row"><span><strong>Animations réduites</strong><small>Réduit les effets de mouvement</small></span><input id="settingReducedMotion" type="checkbox"></label>
+      </section>
+      <section class="settings-panel" data-settings-panel="personalization">
+        <h3>Personnalisation</h3>
+        <label class="settings-row"><span><strong>Thème</strong><small>Apparence de NOVA</small></span><select id="settingTheme"><option value="dark">Sombre</option><option value="light">Clair</option><option value="system">Système</option></select></label>
+        <label class="settings-row"><span><strong>Couleur d'accent</strong><small>Couleur des éléments importants</small></span><select id="settingAccent"><option value="cyan">Cyan</option><option value="blue">Bleu</option><option value="violet">Violet</option><option value="green">Vert</option></select></label>
+        <label class="settings-row"><span><strong>Taille du texte</strong><small>Confort de lecture</small></span><select id="settingTextSize"><option value="small">Petite</option><option value="medium">Normale</option><option value="large">Grande</option></select></label>
+        <label class="settings-row"><span><strong>Mode apprentissage</strong><small>Explications progressives et indices</small></span><input id="settingLearning" type="checkbox"></label>
+      </section>
+      <section class="settings-panel" data-settings-panel="voice">
+        <h3>Voix</h3>
+        <label class="settings-row"><span><strong>Lire les réponses à voix haute</strong><small>Utilise la synthèse vocale de ton appareil</small></span><input id="settingVoiceOutput" type="checkbox"></label>
+        <label class="settings-row"><span><strong>Vitesse de lecture</strong><small>Débit de la voix</small></span><select id="settingVoiceRate"><option value="0.8">Lent</option><option value="1">Normal</option><option value="1.2">Rapide</option></select></label>
+        <p class="settings-hint">La dictée vocale se lance depuis NOVA Lab. La disponibilité dépend du navigateur.</p>
+      </section>
+      <section class="settings-panel" data-settings-panel="notifications">
+        <h3>Notifications</h3>
+        <label class="settings-row"><span><strong>Autoriser les notifications</strong><small>Pour les rappels créés dans NOVA Lab, si le navigateur le permet</small></span><input id="settingNotifications" type="checkbox"></label>
+        <button type="button" class="settings-secondary" id="settingsNotificationTest">Tester les notifications</button>
+      </section>
+      <section class="settings-panel" data-settings-panel="privacy">
+        <h3>Données & confidentialité</h3>
+        <div class="settings-info"><strong>Historique des discussions</strong><small>Les discussions locales sont conservées dans ce navigateur. Les discussions connectées peuvent aussi être synchronisées au compte.</small></div>
+        <button type="button" class="settings-secondary" id="settingsExport">Exporter mes discussions (JSON)</button>
+        <button type="button" class="settings-danger" id="settingsClearHistory">Effacer l'historique local</button>
+        <p class="settings-hint">Cette action efface uniquement la copie locale de cet appareil, pas les données déjà synchronisées sur le serveur.</p>
+      </section>
+      <section class="settings-panel" data-settings-panel="about">
+        <h3>À propos de NOVA</h3>
+        <div class="settings-info"><strong>NOVA AI · Explore. Create. Imagine.</strong><small>Assistant intelligent en évolution · Version bêta.</small></div>
+        <div class="settings-info"><strong>Compte</strong><small id="settingsAccount">Non connecté</small></div>
+        <div class="settings-info"><strong>Serveur</strong><small id="settingsServer">Vérification…</small></div>
+      </section>
+      <div class="settings-footer"><span id="settingsSaved" aria-live="polite">Préférences enregistrées automatiquement</span><button type="button" class="settings-done" id="settingsDone">Terminé</button></div>
+    </div>
+  </dialog>
+
   <dialog class="auth-dialog" id="authDialog">
     <div class="auth-card">
       <button class="dialog-close auth-close" id="authClose" aria-label="Fermer">×</button>
@@ -138,8 +196,76 @@
       <div class="api-modal-foot">Une clé active par compte · Révocable à tout moment</div>
     </div>
   </dialog>
+  <dialog class="api-dialog" id="agentDialog">
+    <div class="api-dialog-card agent-dialog-card">
+      <button class="dialog-close" id="agentClose" aria-label="Fermer">×</button>
+      <div class="api-modal-icon">⚡</div>
+      <div class="eyebrow">NOVA AGENT · BETA</div>
+      <h2>Préparer une mission</h2>
+      <p class="api-description">Décris ton objectif. NOVA le découpera en étapes et indiquera celles qui demandent ton accord.</p>
+      <form id="agentForm">
+        <textarea id="agentTask" rows="3" maxlength="3000" placeholder="Ex. : aide-moi à organiser un projet de site web…" required></textarea>
+        <button class="api-generate-button" id="agentPlanButton" type="submit">✦ Préparer le plan</button>
+      </form>
+      <div id="agentResult" class="agent-result" aria-live="polite"></div>
+      <div class="api-modal-foot">Version initiale : planification uniquement. Aucune action externe n'est lancée automatiquement.</div>
+    </div>
+  </dialog>
+
+  <dialog class="api-dialog labs-dialog" id="labsDialog">
+    <div class="api-dialog-card labs-card">
+      <button class="dialog-close" id="labsClose" aria-label="Fermer">×</button>
+      <div class="api-modal-icon">✦</div><div class="eyebrow">NOVA LAB</div><h2>Outils avancés</h2>
+      <p class="api-description">Neuf modules expérimentaux. Certaines fonctions travaillent uniquement sur cet appareil.</p>
+      <details open><summary>🎙️ Mode vocal avancé</summary>
+        <p>Dicte un message en français et choisis si NOVA doit lire ses réponses.</p>
+        <button class="api-generate-button" id="labVoiceStart">🎙️ Démarrer la dictée</button><label class="lab-check"><input type="checkbox" id="labVoiceOutput"> Lire les réponses de NOVA à voix haute</label><p id="labVoiceStatus" class="lab-status">Prêt.</p>
+      </details>
+      <details><summary>🎞️ Analyse vidéo</summary>
+        <p>Charge une vidéo pour lire ses informations techniques et extraire une image-clé localement. Le fichier n'est pas envoyé au modèle.</p>
+        <input id="labVideoFile" type="file" accept="video/*"><video id="labVideoPreview" controls muted hidden></video><img id="labVideoFrame" class="lab-preview" hidden alt="Image-clé extraite de la vidéo"><p id="labVideoInfo" class="lab-status">Aucune vidéo sélectionnée.</p><button class="api-generate-button" id="labVideoSend">Demander une grille d'analyse</button>
+      </details>
+      <details><summary>🔎 Recherche approfondie</summary>
+        <p>Prépare un dossier, ses axes de recherche et les sources à vérifier. La recherche Web en direct n'est pas encore connectée.</p>
+        <textarea id="labResearchTopic" rows="2" placeholder="Sujet à étudier…"></textarea><button class="api-generate-button" id="labResearchButton">Préparer le dossier</button><div id="labResearchResult" class="lab-result"></div>
+      </details>
+      <details><summary>🎨 NOVA Studio</summary>
+        <p>Génère une image avec le service de création déjà connecté à NOVA.</p>
+        <textarea id="labStudioPrompt" rows="2" placeholder="Décris l'image à créer…"></textarea><button class="api-generate-button" id="labStudioCreate">Créer l'image</button><p id="labStudioStatus" class="lab-status"></p><img id="labStudioImage" class="lab-preview" hidden alt="Image créée par NOVA Studio"><a id="labStudioDownload" hidden>Télécharger l'image</a>
+      </details>
+      <details><summary>🧩 Assistants personnalisés</summary>
+        <input id="labAssistantName" maxlength="50" placeholder="Nom de l'assistant"><textarea id="labAssistantInstructions" rows="3" maxlength="1500" placeholder="Rôle et consignes de l'assistant…"></textarea><button class="api-generate-button" id="labAssistantSave">Enregistrer l'assistant</button><p id="labAssistantStatus" class="lab-status"></p><div id="labAssistantList"></div>
+      </details>
+      <details><summary>🧠 Mémoire intelligente</summary>
+        <p>Ajoute des informations utiles que NOVA pourra inclure dans ses messages. Stockées localement dans ce navigateur.</p>
+        <textarea id="labMemoryText" rows="4" maxlength="3000" placeholder="Préférences, objectifs ou contexte à retenir…"></textarea><button class="api-generate-button" id="labMemorySave">Enregistrer la mémoire</button><button class="api-revoke-button" id="labMemoryClear">Effacer</button><p id="labMemoryStatus" class="lab-status"></p>
+      </details>
+      <details><summary>⏰ Tâches programmées</summary>
+        <p>Crée des rappels locaux. NOVA doit rester ouvert pour les déclencher.</p>
+        <input id="labReminderTitle" maxlength="100" placeholder="Titre du rappel"><input id="labReminderAt" type="datetime-local"><button class="api-generate-button" id="labReminderSave">Ajouter le rappel</button><p id="labReminderStatus" class="lab-status"></p><div id="labReminderList"></div>
+      </details>
+      <details><summary>📊 Analyse de données</summary>
+        <p>Importe un CSV (5 Mo maximum). Les statistiques sont calculées dans ton navigateur.</p>
+        <input id="labDataFile" type="file" accept=".csv,text/csv"><pre id="labDataResult" class="lab-result">Aucun fichier chargé.</pre><button class="api-generate-button" id="labDataAsk" disabled>Analyser avec NOVA</button>
+      </details>
+      <details><summary>📚 Mode apprentissage</summary>
+        <p>NOVA privilégiera les explications progressives, les indices et les questions pour t'aider à comprendre.</p>
+        <label class="lab-check"><input type="checkbox" id="labLearningToggle"> Activer le mode apprentissage</label><p id="labLearningStatus" class="lab-status"></p>
+      </details>
+      <details open><summary>⚡ Outils express — 12 fonctions</summary>
+        <p>Choisis une action : NOVA s'occupe du résumé, de la traduction, des révisions, des idées ou du code.</p>
+        <select id="labQuickMode" aria-label="Choisir un outil express">
+          <option value="summarize">Résumer un texte</option><option value="explain">Expliquer simplement</option><option value="translate">Traduire en français</option><option value="rewrite">Améliorer un texte</option><option value="brainstorm">Trouver des idées</option><option value="quiz">Créer un quiz interactif</option><option value="flashcards">Créer des fiches de révision</option><option value="plan">Construire un plan d'action</option><option value="code">Aide au développement</option><option value="correct">Corriger les fautes</option><option value="story">Écrire une histoire</option><option value="debate">Débat : pour et contre</option>
+        </select>
+        <textarea id="labQuickInput" rows="4" maxlength="8000" placeholder="Écris ton sujet ou colle ton texte ici…"></textarea>
+        <button class="api-generate-button" id="labQuickRun">Lancer avec NOVA ✦</button><p id="labQuickStatus" class="lab-status" aria-live="polite"></p>
+      </details>
+      <div class="api-modal-foot">Version MVP : les rappels, assistants et mémoires sont stockés sur cet appareil. La recherche Web, l'analyse visuelle de vidéo et les rappels en arrière-plan nécessitent encore des services supplémentaires.</div>
+    </div>
+  </dialog>
   <div class="toast" id="toast" role="status"></div>
   <script type="module" src="/app.js"></script>
   <script type="module" src="/plugins.js"></script>
+  <script type="module" src="/labs.js"></script>
 </body>
 </html>

@@ -94,6 +94,8 @@ app.get("/api/health", (_req, res) => {
     imageGenerationConfigured: Boolean(process.env.NOVA_API_URL && process.env.NOVA_API_KEY),
     imageGenerationEndToEndTested: false,
     webSearchConfigured: false,
+    encyclopediaSearchConfigured: true,
+    weatherConfigured: true,
     voiceConfigured: false,
     fileAnalysisConfigured: false
   });
@@ -273,6 +275,52 @@ app.delete("/api/conversations/:id", requireFirebaseUser, async (req, res) => {
   } catch (error) {
     console.error("Conversation delete error:", error.message);
     res.status(503).json({ error: "Impossible de supprimer cette conversation." });
+  }
+});
+
+// NOVA Agent v0.1 : planificateur de missions avec validation humaine.
+ // Cette première version prépare un plan ; elle n'exécute aucune action externe automatiquement.
+app.post("/api/agent/plan", requireFirebaseUser, async (req, res) => {
+  const task = typeof req.body.task === "string" ? req.body.task.trim() : "";
+  if (!task) return res.status(400).json({ error: "Décris la mission à préparer." });
+  if (task.length > 3000) return res.status(413).json({ error: "Mission trop longue (3 000 caractères maximum)." });
+  const instruction = [
+    "Tu es NOVA Agent, un assistant qui prépare des missions sûres et réalisables.",
+    "Ne prétends jamais avoir exécuté une action. Tu ne disposes ici d'aucun outil externe.",
+    "Découpe la demande en 3 à 7 étapes concrètes, ordonnées et courtes.",
+    "Signale les étapes qui nécessitent une connexion, un paiement, un partage de données ou une action irréversible.",
+    "Ne demande jamais de mot de passe, de clé API ou de secret.",
+    `Réponds uniquement en JSON valide au format : {"title":"…","summary":"…","steps":[{"title":"…","detail":"…","needsApproval":false}]}` ,
+    "Mission de l'utilisateur : " + task
+  ].join("\n");
+  try {
+    const result = await callNova(instruction, "nova-agent-" + String(req.user.uid).slice(0, 40));
+    let plan;
+    try {
+      const raw = result.response.replace(/^\s*```(?:json)?/i, "").replace(/```\s*$/, "").trim();
+      plan = JSON.parse(raw);
+    } catch {
+      return res.status(502).json({ error: "Le modèle n'a pas renvoyé un plan structuré. Réessaie avec une mission plus précise." });
+    }
+    if (!plan || typeof plan.title !== "string" || typeof plan.summary !== "string" || !Array.isArray(plan.steps) || plan.steps.length < 1 || plan.steps.length > 7) {
+      return res.status(502).json({ error: "Le plan reçu n'est pas valide." });
+    }
+    const steps = plan.steps.map(step => ({
+      title: String(step.title || "").slice(0, 120),
+      detail: String(step.detail || "").slice(0, 500),
+      needsApproval: Boolean(step.needsApproval)
+    }));
+    if (steps.some(step => !step.title || !step.detail)) return res.status(502).json({ error: "Une étape du plan est incomplète." });
+    res.set("Cache-Control", "no-store").json({
+      title: plan.title.slice(0, 120),
+      summary: plan.summary.slice(0, 600),
+      steps,
+      execution: "manual_approval_required",
+      notice: "Plan préparé uniquement : aucune action externe n'a été exécutée."
+    });
+  } catch (error) {
+    console.error("NOVA Agent planning error:", error.message);
+    res.status(error.status || 502).json({ error: error.message || "Impossible de préparer cette mission." });
   }
 });
 

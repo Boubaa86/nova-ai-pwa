@@ -54,6 +54,46 @@ function render() {
     toggle.disabled = !plugin.available;
     toggle.setAttribute("aria-label", (plugin.enabled ? "Désactiver " : "Activer ") + plugin.name);
     toggle.addEventListener("click", () => updatePlugin(plugin.id, !plugin.enabled, toggle));
+
+    if (plugin.id === "web_search" || plugin.id === "weather") {
+      const tool = document.createElement("div"); tool.className = "plugin-inline-tool";
+      const field = document.createElement("input"); field.type = "search"; field.maxLength = 120;
+      field.placeholder = plugin.id === "weather" ? "Ville (ex. Poitiers)" : "Sujet à rechercher…";
+      field.setAttribute("aria-label", field.placeholder);
+      const run = document.createElement("button"); run.type = "button"; run.textContent = "Rechercher";
+      const output = document.createElement("div"); output.className = "plugin-tool-output"; output.setAttribute("aria-live","polite");
+      run.addEventListener("click", async () => {
+        const value = field.value.trim(); if (!value) { output.textContent = "Entre une recherche."; return; }
+        run.disabled = true; output.textContent = "Recherche en cours…";
+        try {
+          const token = await user.getIdToken();
+          const endpoint = plugin.id === "weather" ? "/api/plugins/weather?city=" : "/api/plugins/search?q=";
+          const response = await fetch(endpoint + encodeURIComponent(value), { headers: { "Authorization": "Bearer " + token }, cache:"no-store" });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.error || "Recherche impossible.");
+          output.replaceChildren();
+          if (plugin.id === "weather") {
+            const heading = document.createElement("strong"); heading.textContent = data.city + (data.region ? " · " + data.region : "");
+            const summary = document.createElement("p"); summary.textContent = data.description + " · " + data.temperature + " °C (ressenti " + data.feelsLike + " °C)";
+            const extra = document.createElement("small"); extra.textContent = "Humidité " + data.humidity + " % · Vent " + data.wind + " km/h · Source : " + data.source;
+            output.append(heading, summary, extra);
+          } else {
+            const heading = document.createElement("strong"); heading.textContent = "Résultats · " + data.source; output.append(heading);
+            for (const result of data.results || []) {
+              const item = document.createElement("div"); item.className = "plugin-search-result";
+              const link = document.createElement("a"); link.href = result.url; link.target = "_blank"; link.rel = "noopener noreferrer"; link.textContent = result.title;
+              const snippet = document.createElement("p"); snippet.textContent = result.snippet;
+              item.append(link, snippet); output.append(item);
+            }
+            if (!data.results?.length) output.append(document.createTextNode("Aucun résultat trouvé."));
+          }
+        } catch (error) { output.textContent = error.message; }
+        finally { run.disabled = false; }
+      });
+      field.addEventListener("keydown", event => { if (event.key === "Enter") run.click(); });
+      tool.append(field, run, output); bottom.append(tool);
+    }
+
     bottom.append(status, toggle);
     card.append(top, description, bottom);
     list.append(card);
