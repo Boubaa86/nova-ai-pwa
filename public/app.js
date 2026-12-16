@@ -305,10 +305,17 @@ async function deletePersonalFile(file) {
     await loadPersonalStorage();
   } catch (error) { toast(error.message); }
 }
-function openPersonalStorage() {
+async function openPersonalStorage() {
   if (!currentUser) { toast("Connecte-toi pour accéder à ton espace personnel."); return; }
-  $("storageDialog").showModal();
-  loadPersonalStorage();
+  try {
+    const response = await fetch(apiUrl("/api/plugins"), { headers: await authHeaders(), cache: "no-store" });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Impossible de vérifier les plugins.");
+    const plugin = (data.plugins || []).find(item => item.id === "personal_cloud");
+    if (!plugin?.enabled) { toast("Active le plugin Espace personnel dans le Centre de plugins."); return; }
+    $("storageDialog").showModal();
+    loadPersonalStorage();
+  } catch (error) { toast(error.message || "Espace personnel indisponible."); }
 }
 function openApiPanel() {
   $("apiKeyResult").hidden = true;
