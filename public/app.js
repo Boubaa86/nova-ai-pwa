@@ -18,7 +18,32 @@ function toast(message) {
   const el = $("toast"); el.textContent = message; el.classList.add("show");
   setTimeout(() => el.classList.remove("show"), 3200);
 }
-function save() { localStorage.setItem("nova_conversations", JSON.stringify(conversations.slice(-40))); }
+function save() {
+  localStorage.setItem("nova_conversations", JSON.stringify(conversations.slice(-40)));
+  const item = conversations.find(c => c.id === activeId);
+  if (currentUser && item) syncConversation(item);
+}
+async function syncConversation(item) {
+  try {
+    await fetch(apiUrl("/api/conversations/" + encodeURIComponent(item.id)), {
+      method: "PUT", headers: await authHeaders(),
+      body: JSON.stringify({ title: item.title, messages: item.messages.slice(-200) })
+    });
+  } catch (error) { console.warn("NOVA cloud sync:", error.message); }
+}
+async function loadCloudConversations() {
+  try {
+    const response = await fetch(apiUrl("/api/conversations"), { headers: await authHeaders() });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Synchronisation indisponible.");
+    const merged = new Map((data.conversations || []).map(c => [c.id, c]));
+    for (const local of conversations) if (!merged.has(local.id)) merged.set(local.id, local);
+    conversations = [...merged.values()].sort((a,b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))).slice(0,40);
+    localStorage.setItem("nova_conversations", JSON.stringify(conversations));
+    renderMessages();
+  } catch (error) { console.warn("NOVA cloud history:", error.message); }
+}
+
 function activeConversation() {
   let item = conversations.find(c => c.id === activeId);
   if (!item) {
@@ -29,10 +54,25 @@ function activeConversation() {
 }
 function renderHistory() {
   $("history").innerHTML = "";
-  conversations.forEach(c => {
-    const b = document.createElement("button"); b.className = "history-item"; b.textContent = c.title;
+  const query = ($("historySearch")?.value || "").trim().toLocaleLowerCase();
+  conversations.filter(c => !query || (c.title + " " + (c.messages || []).map(m => m.text).join(" ")).toLocaleLowerCase().includes(query)).forEach(c => {
+    const item = document.createElement("div"); item.className = "history-row";
+    const b = document.createElement("button"); b.className = "history-item" + (c.id === activeId ? " active" : ""); b.textContent = c.title;
     b.onclick = () => { activeId = c.id; renderMessages(); $("sidebar").classList.remove("open"); };
-    $("history").appendChild(b);
+    const actions = document.createElement("div"); actions.className = "history-actions";
+    const rename = document.createElement("button"); rename.type = "button"; rename.title = "Renommer"; rename.setAttribute("aria-label","Renommer"); rename.textContent = "✎";
+    rename.onclick = event => { event.stopPropagation(); const title = window.prompt("Nouveau nom de la discussion :", c.title); if (title && title.trim()) { c.title = title.trim().slice(0,80); save(); renderHistory(); } };
+    const remove = document.createElement("button"); remove.type = "button"; remove.title = "Supprimer"; remove.setAttribute("aria-label","Supprimer"); remove.textContent = "×";
+    remove.onclick = async event => {
+      event.stopPropagation();
+      if (!window.confirm("Supprimer cette conversation ?")) return;
+      conversations = conversations.filter(x => x.id !== c.id);
+      if (activeId === c.id) activeId = conversations[0]?.id || null;
+      localStorage.setItem("nova_conversations", JSON.stringify(conversations));
+      if (currentUser) { try { await fetch(apiUrl("/api/conversations/" + encodeURIComponent(c.id)), { method:"DELETE", headers: await authHeaders() }); } catch (e) { console.warn(e); } }
+      renderMessages();
+    };
+    actions.append(rename,remove); item.append(b,actions); $("history").appendChild(item);
   });
 }
 function addMessage(role, text, persist = true) {
@@ -169,6 +209,7 @@ async function revokeApiKey() {
   finally { $("apiRevokeButton").disabled = false; }
 }
 
+$("historySearch").addEventListener("input", renderHistory);
 $("sendButton").onclick = () => sendMessage();
 $("generateButton").onclick = () => generateImage();
 $("prompt").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } });
@@ -222,11 +263,12 @@ getRedirectResult(auth).then(result => {
   $("userLabel").textContent = "Erreur Google : " + (error.code || "inconnue");
   toast((error.code ? error.code + " — " : "") + (error.message || "La connexion Google a échoué."));
 });
-onAuthStateChanged(auth, user => {
+onAuthStateChanged(auth, async user => {
   currentUser = user;
   $("signButton").textContent = user ? "Déconnexion" : "Connexion Google";
   $("userLabel").textContent = user ? (user.displayName || user.email || "Connecté") : "Non connecté";
   $("avatar").textContent = user ? (user.displayName || "N").slice(0,1).toUpperCase() : "N";
+  if (user) await loadCloudConversations();
 });
 renderMessages();
 fetch(apiUrl("/api/health")).then(r => r.json()).then(data => {
