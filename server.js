@@ -127,6 +127,85 @@ app.post("/api/generate", requireFirebaseUser, async (req, res) => {
   }
 });
 
+// Espace personnel NOVA : les octets transitent par le serveur après vérification Firebase.
+async function callStorageWorker(req, pathname, options = {}) {
+  if (!process.env.NOVA_API_URL || !process.env.NOVA_API_KEY) {
+    const error = new Error("Le stockage NOVA n'est pas configuré.");
+    error.status = 503; throw error;
+  }
+  const base = process.env.NOVA_API_URL.replace(/\/$/, "");
+  const url = new URL(base + pathname);
+  for (const [key, value] of Object.entries(options.query || {})) url.searchParams.set(key, value);
+  const headers = {
+    "X-NOVA-Key": process.env.NOVA_API_KEY,
+    "X-NOVA-User": req.user.uid
+  };
+  if (options.contentType) headers["Content-Type"] = options.contentType;
+  const response = await fetch(url, {
+    method: options.method || "GET",
+    headers,
+    body: options.body,
+    signal: AbortSignal.timeout(120000)
+  });
+  return response;
+}
+app.get("/api/storage", requireFirebaseUser, async (req, res) => {
+  try {
+    const upstream = await callStorageWorker(req, "/storage/list");
+    const data = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) return res.status(upstream.status).json({ error: data.error || "Espace personnel indisponible." });
+    res.set("Cache-Control", "no-store").json(data);
+  } catch (error) {
+    res.status(error.status || 503).json({ error: error.message || "Stockage momentanément indisponible." });
+  }
+});
+app.post("/api/storage/upload", requireFirebaseUser, express.raw({ type: "application/octet-stream", limit: "25mb" }), async (req, res) => {
+  const name = String(req.query.name || "").trim().slice(0, 180);
+  if (!name || name.includes("/") || name.includes("\\\\") || name === "." || name === "..") {
+    return res.status(400).json({ error: "Nom de fichier invalide." });
+  }
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).json({ error: "Fichier vide ou invalide." });
+  try {
+    const upstream = await callStorageWorker(req, "/storage/upload", {
+      method: "POST",
+      query: { name },
+      contentType: req.headers["content-type"] || "application/octet-stream",
+      body: req.body
+    });
+    const data = await upstream.json().catch(() => ({}));
+    res.status(upstream.status).json(data);
+  } catch (error) {
+    res.status(error.status || 503).json({ error: error.message || "Envoi impossible." });
+  }
+});
+app.get("/api/storage/download/:id", requireFirebaseUser, async (req, res) => {
+  if (!/^[a-f0-9-]{36}$/i.test(req.params.id)) return res.status(400).json({ error: "Identifiant de fichier invalide." });
+  try {
+    const upstream = await callStorageWorker(req, "/storage/download", { query: { id: req.params.id } });
+    if (!upstream.ok) {
+      const data = await upstream.json().catch(() => ({}));
+      return res.status(upstream.status).json({ error: data.error || "Fichier introuvable." });
+    }
+    res.set("Content-Type", upstream.headers.get("content-type") || "application/octet-stream");
+    res.set("Content-Disposition", upstream.headers.get("content-disposition") || "attachment");
+    res.set("Cache-Control", "private, no-store");
+    const bytes = Buffer.from(await upstream.arrayBuffer());
+    res.send(bytes);
+  } catch (error) {
+    res.status(error.status || 503).json({ error: error.message || "Téléchargement impossible." });
+  }
+});
+app.delete("/api/storage/:id", requireFirebaseUser, async (req, res) => {
+  if (!/^[a-f0-9-]{36}$/i.test(req.params.id)) return res.status(400).json({ error: "Identifiant de fichier invalide." });
+  try {
+    const upstream = await callStorageWorker(req, "/storage/delete", { method: "DELETE", query: { id: req.params.id } });
+    const data = await upstream.json().catch(() => ({}));
+    res.status(upstream.status).json(data);
+  } catch (error) {
+    res.status(error.status || 503).json({ error: error.message || "Suppression impossible." });
+  }
+});
+
 // Conversations synchronisées dans Firestore, isolées par utilisateur Firebase.
 app.get("/api/conversations", requireFirebaseUser, async (req, res) => {
   try {
