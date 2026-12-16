@@ -16,8 +16,10 @@
     <aside class="sidebar" id="sidebar">
       <div class="brand"><div class="brand-mark">✦</div><div><strong>NOVA</strong><small>AI ASSISTANT</small></div></div>
       <button class="new-chat" id="newChat">＋ Nouvelle discussion</button>
+      <button class="personal-space-button" id="personalSpaceButton"><span>▣</span> Mon espace personnel <small>500 Mo</small></button>
       <button class="api-access-button" id="apiAccessButton"><span class="api-button-icon">⌘</span><span><strong>Obtenir une clé API</strong><small>Accès développeur NOVA</small></span><span class="api-arrow">↗</span></button>
-      <div class="side-label">RÉCENT</div>
+      <div class="side-label">CONVERSATIONS</div>
+      <input id="historySearch" class="history-search" type="search" placeholder="Rechercher une discussion…" aria-label="Rechercher dans les conversations">
       <div id="history" class="history"></div>
       <div class="sidebar-bottom">
         <div class="model-pill"><span class="pulse"></span><span id="modelState">NOVA AI · vérification…</span></div>
@@ -28,7 +30,7 @@
       <header class="topbar">
         <button class="icon-button mobile-menu" id="menuButton" aria-label="Menu">☰</button>
         <div class="top-title"><span class="status-dot"></span> NOVA AI <span class="top-version">BETA</span></div>
-        <button class="sign-button" id="signButton">Connexion Google</button>
+        <button class="sign-button" id="signButton">Se connecter</button>
       </header>
       <section class="chat-area" id="chatArea">
         <div class="welcome" id="welcome">
@@ -54,6 +56,48 @@
       </footer>
     </main>
   </div>
+  <dialog class="auth-dialog" id="authDialog">
+    <div class="auth-card">
+      <button class="dialog-close auth-close" id="authClose" aria-label="Fermer">×</button>
+      <div class="auth-logo">✦</div>
+      <div class="eyebrow">BIENVENUE CHEZ NOVA</div>
+      <h2 id="authTitle">Connecte-toi à NOVA</h2>
+      <p class="auth-subtitle" id="authSubtitle">Retrouve tes discussions et ton espace personnel sur tous tes appareils.</p>
+      <button type="button" class="auth-google" id="authGoogle"><span class="google-g">G</span> Continuer avec Google</button>
+      <div class="auth-divider"><span>ou avec ton e-mail</span></div>
+      <form id="emailAuthForm" class="auth-form">
+        <label for="authEmail">Adresse e-mail</label>
+        <input id="authEmail" type="email" autocomplete="email" placeholder="toi@exemple.com" required>
+        <label for="authPassword">Mot de passe</label>
+        <input id="authPassword" type="password" autocomplete="current-password" minlength="6" placeholder="Au moins 6 caractères" required>
+        <p class="auth-error" id="authError" role="alert"></p>
+        <button type="submit" class="auth-submit" id="authSubmit">Se connecter</button>
+      </form>
+      <div class="auth-links">
+        <button type="button" id="authForgot">Mot de passe oublié ?</button>
+        <span id="authModeText">Pas encore de compte ?</span>
+        <button type="button" id="authModeToggle">Créer un compte</button>
+      </div>
+      <p class="auth-privacy">En continuant, tu acceptes que NOVA utilise Firebase pour sécuriser ta connexion.</p>
+    </div>
+  </dialog>
+  <dialog class="api-dialog storage-dialog" id="storageDialog">
+    <div class="api-dialog-card storage-card">
+      <button class="dialog-close" id="storageClose" aria-label="Fermer">×</button>
+      <div class="api-modal-icon">▣</div>
+      <div class="eyebrow">NOVA CLOUD</div>
+      <h2>Mon espace personnel</h2>
+      <p class="api-description">Tes fichiers restent privés et séparés de ceux des autres comptes.</p>
+      <div class="storage-meter"><div class="storage-meter-fill" id="storageMeterFill"></div></div>
+      <div class="storage-usage" id="storageUsage">0 Mo utilisés sur 500 Mo</div>
+      <div class="storage-status" id="storageStatus">Connexion à Google Drive…</div>
+      <button class="api-generate-button" id="storageConnectButton">Connecter Google Drive</button>
+      <input id="storageFileInput" type="file" hidden>
+      <button class="api-generate-button" id="storageUploadButton">＋ Ajouter un fichier</button>
+      <div class="storage-file-list" id="storageFileList"></div>
+      <div class="api-modal-foot">Google Drive personnel · Limite NOVA : 500 Mo par utilisateur · 25 Mo par fichier</div>
+    </div>
+  </dialog>
   <dialog class="api-dialog" id="apiDialog">
     <div class="api-dialog-card">
       <button class="dialog-close" id="apiDialogClose" aria-label="Fermer">×</button>
@@ -66,6 +110,15 @@
         <label for="apiKeyValue">Ta nouvelle clé — affichée une seule fois</label>
         <div class="api-key-row"><input id="apiKeyValue" readonly><button id="apiCopyButton">Copier</button></div>
         <p>Garde cette clé secrète. Ne la publie jamais dans GitHub ni dans une application côté navigateur.</p>
+      </div>
+      <div class="api-usage" id="apiUsage" hidden>
+        <strong>Utiliser l’API NOVA</strong>
+        <p>Adresse : <code>POST https://nova-ai-platform.onrender.com/v1/chat</code></p>
+        <pre><code>curl -X POST https://nova-ai-platform.onrender.com/v1/chat
+  -H "Authorization: Bearer nova_VOTRE_CLE_API"
+  -H "Content-Type: application/json"
+  -d MESSAGE_JSON</code></pre>
+        <p>Remplace MESSAGE_JSON par un JSON contenant ton message. Limite actuelle : 20 requêtes par jour et par clé. Ne mets jamais ta clé dans le code public.</p>
       </div>
       <button class="api-generate-button" id="apiCreateButton">✦ Générer ma clé API</button>
       <button class="api-revoke-button" id="apiRevokeButton" hidden>Révoquer ma clé actuelle</button>
