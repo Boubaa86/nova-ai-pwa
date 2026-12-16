@@ -107,7 +107,7 @@ function renderMessages() {
   (c?.messages || []).forEach(m => addMessage(m.role, m.text, false));
   renderHistory();
 }
-async function authHeaders() {
+async async function authHeaders() {
   if (!currentUser) throw new Error("Connecte-toi d'abord.");
   return { "Content-Type": "application/json", "Authorization": "Bearer " + await currentUser.getIdToken() };
 }
