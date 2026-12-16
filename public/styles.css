@@ -86,3 +86,12 @@
 :root[data-theme=light] body,:root[data-theme=light] .main{background:#f4f7fb;color:#142033}:root[data-theme=light] .sidebar{background:#eaf0f7}:root[data-theme=light] .composer,:root[data-theme=light] .bubble,:root[data-theme=light] .history-search{background:#fff;color:#142033;border-color:#d0dbe8}:root[data-theme=light] .settings-card,:root[data-theme=light] .api-dialog-card{background:#fff;color:#142033}:root[data-theme=light] .settings-row small,:root[data-theme=light] .settings-info small{color:#607086}
 :root[data-reduced-motion=true] *,:root[data-reduced-motion=true] *::before,:root[data-reduced-motion=true] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 @media(max-width:560px){.settings-card{padding:25px 16px 16px}.settings-dialog{width:calc(100vw - 14px)}.settings-tabs{margin-right:-4px}.settings-row{gap:9px}.settings-row select{max-width:125px}}
+
+/* Functional NOVA plugin mini-tools */
+.plugin-inline-tool{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;width:100%;margin-top:10px;padding-top:10px;border-top:1px solid #223449}
+.plugin-inline-tool input{min-width:0;width:100%;padding:9px 10px;border:1px solid #2b4358;border-radius:8px;background:#080f18;color:#eaf7ff;font-size:12px}
+.plugin-inline-tool>button{padding:8px 11px;border:1px solid #2d7189;border-radius:8px;background:#123346;color:#c9f8ff;font-size:11px}
+.plugin-tool-output{grid-column:1/-1;color:#c5d5e4;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.plugin-tool-output p{margin:5px 0}.plugin-tool-output small{color:#8199ad}
+.plugin-search-result{padding:8px 0;border-top:1px solid #223449}.plugin-search-result a{color:#72e8ff;font-weight:650;text-decoration:none}.plugin-search-result a:hover{text-decoration:underline}.plugin-search-result p{color:#9eafc1;font-size:11px;margin:4px 0 0}
+@media(max-width:560px){.plugin-inline-tool{grid-template-columns:1fr}.plugin-inline-tool>button{width:100%}}
