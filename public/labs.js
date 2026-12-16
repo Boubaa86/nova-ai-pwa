@@ -63,4 +63,31 @@ function initData(){
  $lab("labDataAsk").addEventListener("click",()=>{if(csvSummary){window.novaSendMessage&&window.novaSendMessage("Analyse ces statistiques de CSV et explique les tendances sans inventer de données :\n"+csvSummary);$lab("labsDialog").close();}});
 }
 function initLearning(){const toggle=$lab("labLearningToggle");toggle.checked=Boolean(readPrefs().learningMode);toggle.addEventListener("change",()=>{const p=readPrefs();p.learningMode=toggle.checked;writePrefs(p);showLabMessage("labLearningStatus",toggle.checked?"Mode apprentissage activé.":"Mode apprentissage désactivé.");});}
-document.addEventListener("DOMContentLoaded",()=>{$lab("labsOpenButton")?.addEventListener("click",()=>$lab("labsDialog").showModal());$lab("labsClose")?.addEventListener("click",()=>$lab("labsDialog").close());initVoice();initVideo();initResearch();initStudio();initAssistants();initMemory();initReminders();initData();initLearning();});
+
+function initQuickTools(){
+ const mode=$lab("labQuickMode"),input=$lab("labQuickInput"),button=$lab("labQuickRun"),status=$lab("labQuickStatus");
+ if(!mode||!input||!button)return;
+ const prompts={
+ summarize:"Résume clairement le texte suivant. Donne les idées essentielles et conserve les informations importantes :",
+ explain:"Explique ce sujet simplement, étape par étape, avec un exemple concret :",
+ translate:"Traduis le texte suivant en français naturel. Garde le sens et le ton :",
+ rewrite:"Réécris ce texte pour le rendre plus clair, fluide et sans fautes, sans changer son sens :",
+ brainstorm:"Propose 10 idées originales et réalisables autour de ce sujet. Pour chacune, ajoute une courte explication :",
+ quiz:"Crée un quiz de 10 questions progressives sur ce sujet. Attends mes réponses avant de donner la correction :",
+ flashcards:"Crée des cartes de révision question/réponse sur ce contenu. Mets les notions les plus importantes en premier :",
+ plan:"Transforme cet objectif en plan d'action concret, avec étapes, durée indicative et résultat attendu :",
+ code:"Aide-moi à réaliser cette demande en code. Explique les choix, donne un code complet et signale les limites :",
+ correct:"Corrige l'orthographe et la grammaire de ce texte. Affiche d'abord la version corrigée, puis explique brièvement les erreurs :",
+ story:"Écris une histoire captivante à partir de cette idée, avec un début accrocheur, des personnages et une vraie conclusion :",
+ debate:"Présente les arguments pour et contre ce sujet, puis fais une synthèse équilibrée :"
+ };
+ button.addEventListener("click",()=>{
+  const value=input.value.trim();if(!value){status.textContent="Écris un sujet ou colle un texte.";return;}
+  if(typeof window.novaSendMessage!=="function"){status.textContent="Le chat NOVA n'est pas disponible.";return;}
+  status.textContent="Envoi à NOVA…";
+  window.novaSendMessage(prompts[mode.value]+"\n\n"+value);
+  status.textContent="Demande envoyée dans la discussion.";
+  $lab("labsDialog").close();
+ });
+}
+document.addEventListener("DOMContentLoaded",()=>{$lab("labsOpenButton")?.addEventListener("click",()=>$lab("labsDialog").showModal());$lab("labsClose")?.addEventListener("click",()=>$lab("labsDialog").close());initVoice();initVideo();initResearch();initStudio();initAssistants();initMemory();initReminders();initData();initLearning();initQuickTools();});
