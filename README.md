@@ -39,3 +39,22 @@ L'APK est une coquille Android qui charge le site NOVA hébergé : une connexion
 ## Sécurité
 
 Ne publie jamais de clé privée, mot de passe, clé de compte de service ou secret de modèle. Les clés API NOVA affichées aux utilisateurs ne sont pas la clé secrète du modèle.
+
+
+## Fonctionnalités et état réel (mise à jour du 16 décembre 2026)
+
+- Authentification Google via Firebase : intégration présente ; un test de connexion réel dans chaque navigateur/appareil reste nécessaire.
+- Chat NOVA : route authentifiée `/api/chat` conservée ; dépend du Worker et du modèle configurés.
+- Historique : sauvegarde locale + synchronisation Firestore par compte, jusqu'à 50 conversations côté serveur.
+- Gestion de l'historique : recherche, renommage et suppression.
+- Clés API : création, consultation et révocation, empreinte SHA-256 conservée côté serveur.
+- Création d'images : route serveur présente, mais génération de bout en bout non validée ; l'API de santé la déclare indisponible jusqu'à validation du Worker.
+- Recherche Web, voix, analyse de fichiers, projets, assistants personnalisés et automatisations : non déclarés opérationnels tant que leurs intégrations réelles ne sont pas construites et testées.
+
+### API de santé
+
+`GET /api/health` indique la configuration du modèle, de Firebase et les capacités non encore validées. Une valeur de configuration ne garantit pas à elle seule la disponibilité d'un fournisseur distant.
+
+### Sauvegarde avant évolution
+
+La branche `backup/pre-ultimate-upgrade-2026-12-16` conserve le code de production tel qu'il était avant les changements de cette évolution. Les nouveaux changements sont isolés dans `ultimate-phase-1-5` et ne sont pas publiés sur le site tant qu'ils ne sont pas validés.
