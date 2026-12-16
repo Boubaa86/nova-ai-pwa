@@ -80,3 +80,18 @@ Après activation :
 4. Vérifier `/health` : `personalStorageConfigured` doit être `true`.
 
 Ne pas activer de domaine public R2 : les fichiers doivent passer par les routes NOVA authentifiées.
+
+
+## Connexion et création de compte
+
+L'interface de connexion propose :
+- Google via Firebase Authentication (redirection conservée).
+- E-mail + mot de passe via Firebase Authentication.
+- Création de compte par e-mail.
+- Réinitialisation du mot de passe par e-mail.
+
+Dans Firebase Console > Authentication > Sign-in method, le fournisseur **Email/Password** doit être activé pour que l'inscription et la connexion e-mail fonctionnent. Google doit rester activé également.
+
+## Historique sans discussions vides
+
+Une discussion n'est créée qu'au moment où le premier message utilisateur est ajouté. Le bouton « Nouvelle discussion » prépare simplement un écran vide : il ne crée ni entrée d'historique locale ni document Firestore. La synchronisation cloud ne sauvegarde que les conversations contenant au moins un message.
