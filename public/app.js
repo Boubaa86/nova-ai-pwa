@@ -509,7 +509,7 @@ onAuthStateChanged(auth, async user => {
 
 // NOVA LAB — functional workspace\nfunction hubOfflineReply(message) {
   const text = message.trim();
-  if (/^(bonjour|salut|coucou|hello)\\b/i.test(text)) return "Salut ! NOVA est en mode hors ligne. Je peux encore t'aider avec les outils locaux : compter les mots, transformer du texte ou créer une checklist. Le modèle IA personnalisé n'est pas encore embarqué sur cet appareil.";
+  if (/^(bonjour|salut|coucou|hello)\b/i.test(text)) return "Salut ! NOVA est en mode hors ligne. Je peux encore t'aider avec les outils locaux : compter les mots, transformer du texte ou créer une checklist. Le modèle IA personnalisé n'est pas encore embarqué sur cet appareil.";
   if (/compte|nombre de mots/i.test(text)) return "Ouvre NOVA LAB → NOVA OFFLINE → « Compter les mots et caractères », puis colle ton texte.";
   if (/check.?list|liste de tâches/i.test(text)) return "Ouvre NOVA LAB → NOVA OFFLINE → « Transformer en checklist » et colle tes lignes.";
   if (/aide|que peux-tu faire/i.test(text)) return "Hors ligne, NOVA garde l'interface et les outils locaux : comptage, majuscules/minuscules, nettoyage d'espaces et checklists. Pour les réponses génératives, reconnecte-toi. Le modèle Qwen personnalisé sera disponible hors ligne après son export et son intégration.";
