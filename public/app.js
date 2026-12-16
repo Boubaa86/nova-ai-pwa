@@ -537,7 +537,8 @@ function hubHome() {
     ["files","▤","NOVA FILES","Importer un document texte et demander une analyse.","Importer un fichier"],
     ["market","▦","MARKETPLACE","Des outils prêts à l'emploi : traduction, cours, rédaction, maths…","8 outils intégrés"],
     ["projects","▣","NOVA PROJECTS","Créer des espaces de travail avec objectifs et notes.","Gérer les projets"],
-    ["automation","◷","NOVA AUTOMATION","Organiser des tâches et des rappels visibles dans NOVA.","Liste de tâches"]
+    ["automation","◷","NOVA AUTOMATION","Organiser des tâches et des rappels visibles dans NOVA.","Liste de tâches"],
+    ["settings","⚙","PARAMÈTRES NOVA","Contrôler la mémoire locale, exporter ou effacer tes données.","Confidentialité"]
   ];
   $("novaHubContent").innerHTML = '<div class="hub-intro"><strong>Que veux-tu faire ?</strong><span>Choisis un espace : chaque carte ouvre un outil utilisable.</span></div><div class="hub-grid">' +
     cards.map(c => '<button class="hub-card" data-open-module="' + c[0] + '"><span class="hub-card-icon">' + c[1] + '</span><strong>' + c[2] + '</strong><span>' + c[3] + '</span><small>' + c[4] + '　↗</small></button>').join("") +
@@ -587,15 +588,16 @@ function hubOpenModule(name) {
     const projects = hubRead(HUB_PROJECTS_KEY, []);
     return hubPanel("NOVA PROJECTS","Crée un espace par projet. Les projets sont sauvegardés dans le navigateur de cet appareil.",'<form id="hubProjectForm" class="hub-form"><label>Nom du projet</label><input id="hubProjectName" required maxlength="70" placeholder="Ex. Mon jeu vidéo"><label>Objectif ou description</label><textarea id="hubProjectDesc" rows="2" maxlength="500" placeholder="Ce que tu veux construire…"></textarea><button class="hub-primary">＋ Créer le projet</button></form><div class="hub-saved-list">' + (projects.length ? projects.map((p,i) => '<div class="hub-project-row"><span><b>' + hubEscape(p.name) + '</b><small>' + hubEscape(p.desc || "Aucune description") + '</small></span><button data-project-open="' + i + '">Ouvrir</button><button data-project-delete="' + i + '">×</button></div>').join("") : '<p class="hub-note">Aucun projet pour le moment. Crée ton premier espace ci-dessus.</p>') + '</div>');
   }
+  if (name === "settings") return hubPanel("PARAMÈTRES NOVA","Contrôle les données enregistrées localement sur cet appareil.",'<div class="hub-setting-row"><span><b>Utiliser la mémoire locale</b><small>Ajouter tes éléments mémorisés au contexte de tes prochaines demandes.</small></span><input id="hubMemorySetting" type="checkbox"' + (localStorage.getItem("nova_memory_enabled") === "false" ? "" : " checked") + '></div><div class="hub-action-list"><button data-hub-export="1">↓ Exporter mes données NOVA</button><button data-clear-memory="1">Effacer la mémoire locale</button><button data-clear-projects="1">Effacer les projets</button><button data-clear-tasks="1">Effacer les tâches</button></div><div class="hub-note">L'export contient l'historique local, la mémoire, les projets et les tâches. Les suppressions locales ne suppriment pas les conversations déjà synchronisées sur le serveur.</div>');
   if (name === "automation") {
     const tasks = hubRead(HUB_TASKS_KEY, []);
     return hubPanel("NOVA AUTOMATION","Crée des tâches et dates de rappel. Les rappels sont vérifiés quand NOVA est ouvert ; les notifications en arrière-plan ne sont pas encore activées.",'<form id="hubTaskForm" class="hub-form"><label>Nouvelle tâche</label><input id="hubTaskName" required maxlength="140" placeholder="Ex. Vérifier la nouvelle version"><label>Date et heure (facultatif)</label><input id="hubTaskDate" type="datetime-local"><button class="hub-primary">＋ Ajouter à ma liste</button></form><div class="hub-saved-list">' + (tasks.length ? tasks.map((t,i) => '<div class="hub-task-row"><label><input type="checkbox" data-task-done="' + i + '"' + (t.done ? ' checked' : '') + '> <span class="' + (t.done ? 'is-done' : '') + '">' + hubEscape(t.name) + '<small>' + hubEscape(t.date ? new Date(t.date).toLocaleString() : "Sans échéance") + '</small></span></label><button data-task-delete="' + i + '">×</button></div>').join("") : '<p class="hub-note">Ta liste est vide. Ajoute une première tâche.</p>') + '</div><button class="hub-secondary" data-launch-prompt="Aide-moi à transformer mon objectif en plan d’action avec des étapes réalistes, des priorités et des échéances.">Faire planifier un objectif par NOVA</button>');
   }
 }
 function hubMemoryContext() {
-  if (!$("hubMemoryUse") || !$("hubMemoryUse").checked) return "";
+  if (localStorage.getItem("nova_memory_enabled") === "false") return "";
   const memories = hubRead(HUB_MEMORY_KEY, []);
-  return memories.length ? "Contexte personnel fourni par l'utilisateur (mémoire locale NOVA) : " + memories.join(" ; ") + "\\n\\n" : "";
+  return memories.length ? "Contexte personnel fourni par l'utilisateur (mémoire locale NOVA) : " + memories.join(" ; ") + "\n\n" : "";
 }
 function hubExport() {
   const data = {
@@ -618,7 +620,7 @@ function hubStartVoice() {
   recognition.onresult = event => { $("prompt").value = event.results[0][0].transcript; $("prompt").dispatchEvent(new Event("input")); $("hubVoiceStatus").textContent = "Dictée ajoutée au champ de message."; };
   recognition.onerror = event => { $("hubVoiceStatus").textContent = "Micro : " + event.error; };
   recognition.onend = () => { if ($("hubVoiceStatus").textContent === "Je t'écoute…") $("hubVoiceStatus").textContent = "Écoute terminée."; };
-  recognition.start();
+  try { recognition.start(); } catch (error) { $("hubVoiceStatus").textContent = error.message || "Impossible de démarrer le micro."; }
 }
 function hubReadLastAnswer() {
   const item = activeConversation();
@@ -644,6 +646,9 @@ $("novaHubContent").addEventListener("click", event => {
   if (button.dataset.openModule) return hubOpenModule(button.dataset.openModule);
   if (button.dataset.hubHome) return hubHome();
   if (button.dataset.hubExport) return hubExport();
+  if (button.dataset.clearMemory) { if (confirm("Effacer tous les éléments de mémoire locale ?")) { hubWrite(HUB_MEMORY_KEY, []); hubOpenModule("memory"); } return; }
+  if (button.dataset.clearProjects) { if (confirm("Effacer tous les projets enregistrés sur cet appareil ?")) { hubWrite(HUB_PROJECTS_KEY, []); hubOpenModule("projects"); } return; }
+  if (button.dataset.clearTasks) { if (confirm("Effacer toutes les tâches enregistrées sur cet appareil ?")) { hubWrite(HUB_TASKS_KEY, []); hubOpenModule("automation"); } return; }
   if (button.dataset.agent) {
     const prompts = {
       prof:"Tu es NOVA PROF, un professeur patient. Explique simplement, vérifie ma compréhension avec une question à la fois et adapte le niveau à ma réponse.",
@@ -653,7 +658,7 @@ $("novaHubContent").addEventListener("click", event => {
       creative:"Tu es NOVA CREATIVE DIRECTOR. Propose plusieurs concepts visuels, une direction artistique et des prompts de production détaillés.",
       planner:"Tu es NOVA PROJECT MANAGER. Transforme mon objectif en étapes, livrables, priorités et liste de tâches."
     };
-    return hubLaunch(prompts[button.dataset.agent] + "\\n\\nVoici ma mission : ");
+    return hubLaunch(prompts[button.dataset.agent] + "\n\nVoici ma mission : ");
   }
   if (button.dataset.launchPrompt) return hubLaunch(button.dataset.launchPrompt);
   if (button.dataset.studioImage) {
@@ -700,7 +705,7 @@ $("novaHubContent").addEventListener("click", event => {
     const tasks = hubRead(HUB_TASKS_KEY, []); tasks.splice(Number(button.dataset.taskDelete),1); hubWrite(HUB_TASKS_KEY,tasks); return hubOpenModule("automation");
   }
   if (button.id === "hubChooseFile") return $("novaHubFileInput").click();
-  if (button.id === "hubAnalyzeFile") return hubLaunch("Analyse le fichier « " + hubFileName + " ». Fais un résumé, explique les éléments importants, repère les erreurs éventuelles et réponds à mes questions.\\n\\nCONTENU DU FICHIER :\\n" + hubFileText);
+  if (button.id === "hubAnalyzeFile") return hubLaunch("Analyse le fichier « " + hubFileName + " ». Fais un résumé, explique les éléments importants, repère les erreurs éventuelles et réponds à mes questions.\n\nCONTENU DU FICHIER :\n" + hubFileText);
   if (button.id === "hubVoiceStart") return hubStartVoice();
   if (button.id === "hubVoiceRead") return hubReadLastAnswer();
   if (button.id === "hubVoiceStop") { if (window.speechSynthesis) window.speechSynthesis.cancel(); $("hubVoiceStatus").textContent = "Lecture arrêtée."; return; }
@@ -730,6 +735,8 @@ $("novaHubContent").addEventListener("submit", event => {
 });
 $("novaHubContent").addEventListener("change", event => {
   if (event.target.id === "hubTaskDate") return;
+  if (event.target.id === "hubMemorySetting") { localStorage.setItem("nova_memory_enabled", event.target.checked ? "true" : "false"); toast(event.target.checked ? "Mémoire locale activée." : "Mémoire locale désactivée."); return; }
+  if (event.target.id === "hubMemoryUse") { localStorage.setItem("nova_memory_enabled", event.target.checked ? "true" : "false"); return; }
   if (event.target.dataset.taskDone !== undefined) {
     const tasks = hubRead(HUB_TASKS_KEY, []); const task = tasks[Number(event.target.dataset.taskDone)];
     if (task) task.done = event.target.checked; hubWrite(HUB_TASKS_KEY,tasks); hubOpenModule("automation");
