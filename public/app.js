@@ -304,7 +304,6 @@ function openPersonalStorage() {
   loadPersonalStorage();
 }
 function openApiPanel() {
-  $("apiPanel").hidden = false;
   $("apiKeyResult").hidden = true;
   $("apiKeyValue").value = "";
   $("apiStatus").textContent = "Vérification de ta clé…";
