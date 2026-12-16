@@ -1,4 +1,4 @@
-const CACHE = "nova-ai-v5";
+const CACHE = "nova-ai-v6";
 const ASSETS = ["/", "/index.html", "/styles.css", "/app.js", "/manifest.json", "/icon.svg"];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)));
