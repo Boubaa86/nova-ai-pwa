@@ -89,7 +89,12 @@ app.get("/api/health", (_req, res) => {
     app: "NOVA AI",
     modelConfigured: Boolean(process.env.NOVA_API_URL && process.env.NOVA_API_KEY),
     authenticationConfigured: firebaseReady,
-    apiKeyServiceConfigured: firebaseReady
+    apiKeyServiceConfigured: firebaseReady,
+    conversationSyncConfigured: firebaseReady,
+    imageGenerationConfigured: Boolean(process.env.NOVA_API_URL && process.env.NOVA_API_KEY),
+    webSearchConfigured: false,
+    voiceConfigured: false,
+    fileAnalysisConfigured: false
   });
 });
 
@@ -118,6 +123,58 @@ app.post("/api/generate", requireFirebaseUser, async (req, res) => {
   } catch (error) {
     console.error("NOVA image generation error:", error.message);
     res.status(503).json({ error: "Impossible de joindre le générateur d'images." });
+  }
+});
+
+// Conversations synchronisées dans Firestore, isolées par utilisateur Firebase.
+app.get("/api/conversations", requireFirebaseUser, async (req, res) => {
+  try {
+    const snapshot = await db().collection("nova_conversations")
+      .where("uid", "==", req.user.uid).limit(50).get();
+    const conversations = snapshot.docs.map(doc => {
+      const data = doc.data();
+      return { id: data.id, title: data.title, messages: data.messages || [], updatedAt: data.updatedAt?.toDate?.()?.toISOString?.() || null };
+    }).sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+    res.set("Cache-Control", "no-store");
+    res.json({ conversations });
+  } catch (error) {
+    console.error("Conversation sync read error:", error.message);
+    res.status(503).json({ error: "Synchronisation des conversations indisponible." });
+  }
+});
+
+app.put("/api/conversations/:id", requireFirebaseUser, async (req, res) => {
+  const id = String(req.params.id || "");
+  const title = typeof req.body.title === "string" ? req.body.title.trim().slice(0, 80) : "Nouvelle discussion";
+  const messages = req.body.messages;
+  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return res.status(400).json({ error: "Identifiant de conversation invalide." });
+  if (!Array.isArray(messages) || messages.length > 200) return res.status(400).json({ error: "Historique invalide ou trop long." });
+  const cleanMessages = [];
+  for (const item of messages) {
+    if (!item || !["user", "assistant"].includes(item.role) || typeof item.text !== "string" || item.text.length > 8000) {
+      return res.status(400).json({ error: "Un message de la conversation est invalide." });
+    }
+    cleanMessages.push({ role: item.role, text: item.text, createdAt: typeof item.createdAt === "string" ? item.createdAt.slice(0, 40) : null });
+  }
+  try {
+    const ref = db().collection("nova_conversations").doc(req.user.uid + "_" + id);
+    await ref.set({ uid: req.user.uid, id, title, messages: cleanMessages, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+    res.json({ saved: true, id });
+  } catch (error) {
+    console.error("Conversation sync write error:", error.message);
+    res.status(503).json({ error: "Impossible de sauvegarder cette conversation." });
+  }
+});
+
+app.delete("/api/conversations/:id", requireFirebaseUser, async (req, res) => {
+  const id = String(req.params.id || "");
+  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return res.status(400).json({ error: "Identifiant de conversation invalide." });
+  try {
+    await db().collection("nova_conversations").doc(req.user.uid + "_" + id).delete();
+    res.json({ deleted: true });
+  } catch (error) {
+    console.error("Conversation delete error:", error.message);
+    res.status(503).json({ error: "Impossible de supprimer cette conversation." });
   }
 });
 
