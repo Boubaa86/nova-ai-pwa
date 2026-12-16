@@ -16,6 +16,7 @@
     <aside class="sidebar" id="sidebar">
       <div class="brand"><div class="brand-mark">✦</div><div><strong>NOVA</strong><small>AI ASSISTANT</small></div></div>
       <button class="new-chat" id="newChat">＋ Nouvelle discussion</button>
+      <button class="personal-space-button" id="labsOpenButton"><span>✦</span> NOVA Lab <small>9 outils</small></button>
       <button class="personal-space-button" id="personalSpaceButton"><span>▣</span> Mon espace personnel <small>500 Mo</small></button>
       <button class="plugins-access-button" id="pluginsAccessButton"><span>✧</span><span><strong>Explorer les plugins</strong><small>Ajouter des outils à NOVA</small></span><span class="api-arrow">↗</span></button>
       <button class="api-access-button" id="apiAccessButton"><span class="api-button-icon">⌘</span><span><strong>Obtenir une clé API</strong><small>Accès développeur NOVA</small></span><span class="api-arrow">↗</span></button>
@@ -154,8 +155,53 @@
       <div class="api-modal-foot">Version initiale : planification uniquement. Aucune action externe n'est lancée automatiquement.</div>
     </div>
   </dialog>
+
+  <dialog class="api-dialog labs-dialog" id="labsDialog">
+    <div class="api-dialog-card labs-card">
+      <button class="dialog-close" id="labsClose" aria-label="Fermer">×</button>
+      <div class="api-modal-icon">✦</div><div class="eyebrow">NOVA LAB</div><h2>Outils avancés</h2>
+      <p class="api-description">Neuf modules expérimentaux. Certaines fonctions travaillent uniquement sur cet appareil.</p>
+      <details open><summary>🎙️ Mode vocal avancé</summary>
+        <p>Dicte un message en français et choisis si NOVA doit lire ses réponses.</p>
+        <button class="api-generate-button" id="labVoiceStart">🎙️ Démarrer la dictée</button><label class="lab-check"><input type="checkbox" id="labVoiceOutput"> Lire les réponses de NOVA à voix haute</label><p id="labVoiceStatus" class="lab-status">Prêt.</p>
+      </details>
+      <details><summary>🎞️ Analyse vidéo</summary>
+        <p>Charge une vidéo pour lire ses informations techniques et extraire une image-clé localement. Le fichier n'est pas envoyé au modèle.</p>
+        <input id="labVideoFile" type="file" accept="video/*"><video id="labVideoPreview" controls muted hidden></video><img id="labVideoFrame" class="lab-preview" hidden alt="Image-clé extraite de la vidéo"><p id="labVideoInfo" class="lab-status">Aucune vidéo sélectionnée.</p><button class="api-generate-button" id="labVideoSend">Demander une grille d'analyse</button>
+      </details>
+      <details><summary>🔎 Recherche approfondie</summary>
+        <p>Prépare un dossier, ses axes de recherche et les sources à vérifier. La recherche Web en direct n'est pas encore connectée.</p>
+        <textarea id="labResearchTopic" rows="2" placeholder="Sujet à étudier…"></textarea><button class="api-generate-button" id="labResearchButton">Préparer le dossier</button><div id="labResearchResult" class="lab-result"></div>
+      </details>
+      <details><summary>🎨 NOVA Studio</summary>
+        <p>Génère une image avec le service de création déjà connecté à NOVA.</p>
+        <textarea id="labStudioPrompt" rows="2" placeholder="Décris l'image à créer…"></textarea><button class="api-generate-button" id="labStudioCreate">Créer l'image</button><p id="labStudioStatus" class="lab-status"></p><img id="labStudioImage" class="lab-preview" hidden alt="Image créée par NOVA Studio"><a id="labStudioDownload" hidden>Télécharger l'image</a>
+      </details>
+      <details><summary>🧩 Assistants personnalisés</summary>
+        <input id="labAssistantName" maxlength="50" placeholder="Nom de l'assistant"><textarea id="labAssistantInstructions" rows="3" maxlength="1500" placeholder="Rôle et consignes de l'assistant…"></textarea><button class="api-generate-button" id="labAssistantSave">Enregistrer l'assistant</button><p id="labAssistantStatus" class="lab-status"></p><div id="labAssistantList"></div>
+      </details>
+      <details><summary>🧠 Mémoire intelligente</summary>
+        <p>Ajoute des informations utiles que NOVA pourra inclure dans ses messages. Stockées localement dans ce navigateur.</p>
+        <textarea id="labMemoryText" rows="4" maxlength="3000" placeholder="Préférences, objectifs ou contexte à retenir…"></textarea><button class="api-generate-button" id="labMemorySave">Enregistrer la mémoire</button><button class="api-revoke-button" id="labMemoryClear">Effacer</button><p id="labMemoryStatus" class="lab-status"></p>
+      </details>
+      <details><summary>⏰ Tâches programmées</summary>
+        <p>Crée des rappels locaux. NOVA doit rester ouvert pour les déclencher.</p>
+        <input id="labReminderTitle" maxlength="100" placeholder="Titre du rappel"><input id="labReminderAt" type="datetime-local"><button class="api-generate-button" id="labReminderSave">Ajouter le rappel</button><p id="labReminderStatus" class="lab-status"></p><div id="labReminderList"></div>
+      </details>
+      <details><summary>📊 Analyse de données</summary>
+        <p>Importe un CSV (5 Mo maximum). Les statistiques sont calculées dans ton navigateur.</p>
+        <input id="labDataFile" type="file" accept=".csv,text/csv"><pre id="labDataResult" class="lab-result">Aucun fichier chargé.</pre><button class="api-generate-button" id="labDataAsk" disabled>Analyser avec NOVA</button>
+      </details>
+      <details><summary>📚 Mode apprentissage</summary>
+        <p>NOVA privilégiera les explications progressives, les indices et les questions pour t'aider à comprendre.</p>
+        <label class="lab-check"><input type="checkbox" id="labLearningToggle"> Activer le mode apprentissage</label><p id="labLearningStatus" class="lab-status"></p>
+      </details>
+      <div class="api-modal-foot">Version MVP : les rappels, assistants et mémoires sont stockés sur cet appareil. La recherche Web, l'analyse visuelle de vidéo et les rappels en arrière-plan nécessitent encore des services supplémentaires.</div>
+    </div>
+  </dialog>
   <div class="toast" id="toast" role="status"></div>
   <script type="module" src="/app.js"></script>
   <script type="module" src="/plugins.js"></script>
+  <script type="module" src="/labs.js"></script>
 </body>
 </html>
