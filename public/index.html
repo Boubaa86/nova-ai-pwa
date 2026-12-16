@@ -111,6 +111,15 @@
         <div class="api-key-row"><input id="apiKeyValue" readonly><button id="apiCopyButton">Copier</button></div>
         <p>Garde cette clé secrète. Ne la publie jamais dans GitHub ni dans une application côté navigateur.</p>
       </div>
+      <div class="api-usage" id="apiUsage" hidden>
+        <strong>Utiliser l’API NOVA</strong>
+        <p>Adresse : <code>POST https://nova-ai-platform.onrender.com/v1/chat</code></p>
+        <pre><code>curl -X POST https://nova-ai-platform.onrender.com/v1/chat
+  -H "Authorization: Bearer nova_VOTRE_CLE_API"
+  -H "Content-Type: application/json"
+  -d MESSAGE_JSON</code></pre>
+        <p>Remplace MESSAGE_JSON par un JSON contenant ton message. Limite actuelle : 20 requêtes par jour et par clé. Ne mets jamais ta clé dans le code public.</p>
+      </div>
       <button class="api-generate-button" id="apiCreateButton">✦ Générer ma clé API</button>
       <button class="api-revoke-button" id="apiRevokeButton" hidden>Révoquer ma clé actuelle</button>
       <div class="api-modal-foot">Une clé active par compte · Révocable à tout moment</div>
