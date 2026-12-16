@@ -288,7 +288,7 @@ app.post("/api/agent/plan", requireFirebaseUser, async (req, res) => {
     "Découpe la demande en 3 à 7 étapes concrètes, ordonnées et courtes.",
     "Signale les étapes qui nécessitent une connexion, un paiement, un partage de données ou une action irréversible.",
     "Ne demande jamais de mot de passe, de clé API ou de secret.",
-    "Réponds uniquement en JSON valide au format : {\\"title\\":string,\\"summary\\":string,\\"steps\\":[{\\"title\\":string,\\"detail\\":string,\\"needsApproval\\":boolean}]}",
+    `Réponds uniquement en JSON valide au format : {"title":"…","summary":"…","steps":[{"title":"…","detail":"…","needsApproval":false}]}` ,
     "Mission de l'utilisateur : " + task
   ].join("\\n");
   try {
