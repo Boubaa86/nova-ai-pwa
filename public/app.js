@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getAuth, GoogleAuthProvider, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, linkWithRedirect } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { firebaseConfig } from "./firebase-config.js";
 
 const $ = id => document.getElementById(id);
@@ -7,6 +7,10 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const provider = new GoogleAuthProvider();
 provider.setCustomParameters({ prompt: "select_account" });
+provider.addScope("https://www.googleapis.com/auth/drive.file");
+let driveAccessToken = null;
+let driveTokenExpiresAt = 0;
+let driveFolderId = null;
 const API_BASE = (window.NOVA_API_BASE_URL || "").replace(/\/$/, "");
 const apiUrl = path => API_BASE + path;
 let currentUser = null;
@@ -165,27 +169,80 @@ function formatStorageSize(bytes) {
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " Ko";
   return (bytes / (1024 * 1024)).toFixed(1) + " Mo";
 }
+async function connectGoogleDrive() {
+  if (!currentUser) { toast("Connecte-toi d'abord à NOVA."); return; }
+  try {
+    $("storageConnectButton").disabled = true;
+    $("storageStatus").textContent = "Connexion sécurisée à Google Drive…";
+    await setPersistence(auth, browserLocalPersistence);
+    if (currentUser.providerData.some(p => p.providerId === "google.com")) {
+      await signInWithRedirect(auth, provider);
+    } else {
+      await linkWithRedirect(currentUser, provider);
+    }
+  } catch (error) {
+    $("storageStatus").textContent = error.message || "Connexion à Google Drive impossible.";
+    $("storageConnectButton").disabled = false;
+  }
+}
+async function driveRequest(path, options = {}) {
+  if (!driveAccessToken || Date.now() >= driveTokenExpiresAt) throw new Error("Reconnecte Google Drive pour accéder à ton cloud.");
+  const response = await fetch("https://www.googleapis.com/drive/v3" + path, {
+    ...options,
+    headers: { ...(options.headers || {}), "Authorization": "Bearer " + driveAccessToken }
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) { driveAccessToken = null; driveTokenExpiresAt = 0; }
+    throw new Error(data.error?.message || (response.status === 403 ? "Autorise l'accès Google Drive et vérifie que l'API Google Drive est activée." : "Google Drive a refusé la demande (" + response.status + ")."));
+  }
+  return response;
+}
+async function getDriveFolder() {
+  if (driveFolderId) return driveFolderId;
+  const q = encodeURIComponent("name = 'NOVA AI' and mimeType = 'application/vnd.google-apps.folder' and trashed = false");
+  const found = await driveRequest("/files?q=" + q + "&pageSize=10&fields=files(id,name)");
+  const data = await found.json();
+  if (data.files?.length) driveFolderId = data.files[0].id;
+  else {
+    const created = await driveRequest("/files?fields=id,name", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "NOVA AI", mimeType: "application/vnd.google-apps.folder" })
+    });
+    driveFolderId = (await created.json()).id;
+  }
+  return driveFolderId;
+}
+async function listDriveFiles() {
+  const folderId = await getDriveFolder();
+  const q = encodeURIComponent("'" + folderId + "' in parents and trashed = false");
+  const response = await driveRequest("/files?q=" + q + "&pageSize=1000&orderBy=name&fields=files(id,name,size,mimeType,createdTime)");
+  return (await response.json()).files || [];
+}
 async function loadPersonalStorage() {
-  const status = $("storageStatus");
-  const list = $("storageFileList");
-  status.textContent = "Chargement de ton espace…";
+  const status = $("storageStatus"), list = $("storageFileList");
+  status.textContent = "Chargement de ton espace cloud…";
   list.innerHTML = "";
   $("storageUploadButton").disabled = true;
+  $("storageConnectButton").hidden = Boolean(driveAccessToken && Date.now() < driveTokenExpiresAt);
+  $("storageConnectButton").disabled = false;
   try {
-    const response = await fetch(apiUrl("/api/storage"), { headers: await authHeaders() });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || "Stockage indisponible.");
-    const used = data.used || 0, quota = data.quota || 524288000;
+    if (!driveAccessToken || Date.now() >= driveTokenExpiresAt) throw new Error("Connecte Google Drive pour activer ton espace cloud.");
+    const files = await listDriveFiles();
+    const used = files.reduce((total, file) => total + Number(file.size || 0), 0);
+    const quota = 500 * 1024 * 1024;
     $("storageUsage").textContent = formatStorageSize(used) + " utilisés sur 500 Mo · " + formatStorageSize(Math.max(0, quota - used)) + " disponibles";
     $("storageMeterFill").style.width = Math.min(100, used / quota * 100) + "%";
-    status.textContent = (data.files || []).length ? "Tes fichiers privés" : "Ton espace est vide. Ajoute ton premier fichier !";
+    status.textContent = files.length ? "Tes fichiers privés dans Google Drive" : "Ton espace cloud est vide. Ajoute ton premier fichier !";
     $("storageUploadButton").disabled = used >= quota;
-    for (const file of data.files || []) {
+    $("storageConnectButton").hidden = true;
+    for (const file of files) {
       const row = document.createElement("div"); row.className = "storage-file";
       const symbol = document.createElement("span"); symbol.className = "storage-file-icon"; symbol.textContent = "▤";
       const info = document.createElement("div"); info.className = "storage-file-info";
       const name = document.createElement("strong"); name.textContent = file.name;
-      const size = document.createElement("small"); size.textContent = formatStorageSize(file.size);
+      const size = document.createElement("small"); size.textContent = formatStorageSize(Number(file.size || 0));
       info.append(name, size);
       const download = document.createElement("button"); download.type = "button"; download.title = "Télécharger"; download.textContent = "↓";
       download.onclick = () => downloadPersonalFile(file);
@@ -195,8 +252,9 @@ async function loadPersonalStorage() {
     }
   } catch (error) {
     status.textContent = error.message;
-    $("storageUsage").textContent = "500 Mo par compte";
+    $("storageUsage").textContent = "Limite NOVA : 500 Mo par compte Google";
     $("storageMeterFill").style.width = "0%";
+    $("storageConnectButton").hidden = false;
     $("storageUploadButton").disabled = true;
   }
 }
@@ -205,13 +263,18 @@ async function uploadPersonalFile(file) {
   if (file.size > 25 * 1024 * 1024) { toast("Un fichier ne peut pas dépasser 25 Mo."); return; }
   if (file.size === 0) { toast("Ce fichier est vide."); return; }
   $("storageUploadButton").disabled = true;
-  $("storageStatus").textContent = "Envoi de " + file.name + "…";
+  $("storageStatus").textContent = "Envoi de " + file.name + " vers Google Drive…";
   try {
-    const url = apiUrl("/api/storage/upload") + "?name=" + encodeURIComponent(file.name);
-    const response = await fetch(url, { method: "POST", headers: { "Authorization": "Bearer " + await currentUser.getIdToken(), "Content-Type": "application/octet-stream" }, body: file });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || "Envoi impossible.");
-    toast("Fichier ajouté à ton espace !");
+    const files = await listDriveFiles();
+    const used = files.reduce((total, item) => total + Number(item.size || 0), 0);
+    if (used + file.size > 500 * 1024 * 1024) throw new Error("Ton espace NOVA de 500 Mo est plein. Supprime un fichier avant d'en ajouter un autre.");
+    const folderId = await getDriveFolder();
+    const metadata = { name: file.name, parents: [folderId] };
+    const body = new FormData();
+    body.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
+    body.append("file", file);
+    await driveRequest("/../upload/drive/v3/files?uploadType=multipart&fields=id,name,size,mimeType", { method: "POST", body });
+    toast("Fichier enregistré dans ton Google Drive !");
     await loadPersonalStorage();
   } catch (error) {
     $("storageStatus").textContent = error.message;
@@ -220,20 +283,16 @@ async function uploadPersonalFile(file) {
 }
 async function downloadPersonalFile(file) {
   try {
-    const response = await fetch(apiUrl("/api/storage/download/" + encodeURIComponent(file.id)), { headers: await authHeaders() });
-    if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.error || "Téléchargement impossible."); }
-    const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
+    const response = await driveRequest("/files/" + encodeURIComponent(file.id) + "?alt=media");
+    const blob = await response.blob(), url = URL.createObjectURL(blob);
     const a = document.createElement("a"); a.href = url; a.download = file.name; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   } catch (error) { toast(error.message); }
 }
 async function deletePersonalFile(file) {
-  if (!confirm("Supprimer définitivement « " + file.name + " » ?")) return;
+  if (!confirm("Supprimer définitivement « " + file.name + " » de ton espace NOVA ?")) return;
   try {
-    const response = await fetch(apiUrl("/api/storage/" + encodeURIComponent(file.id)), { method: "DELETE", headers: await authHeaders() });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || "Suppression impossible.");
+    await driveRequest("/files/" + encodeURIComponent(file.id), { method: "DELETE" });
     toast("Fichier supprimé.");
     await loadPersonalStorage();
   } catch (error) { toast(error.message); }
@@ -306,6 +365,7 @@ $("authModeToggle").onclick = () => setEmailAuthMode(emailAuthMode === "login" ?
 $("authForgot").onclick = resetEmailPassword;
 $("personalSpaceButton").onclick = openPersonalStorage;
 $("storageClose").onclick = () => $("storageDialog").close();
+$("storageConnectButton").onclick = connectGoogleDrive;
 $("storageUploadButton").onclick = () => $("storageFileInput").click();
 $("storageFileInput").addEventListener("change", async event => {
   const file = event.target.files?.[0];
@@ -409,8 +469,14 @@ getRedirectResult(auth).then(result => {
   const wasRedirecting = sessionStorage.getItem("nova_google_redirect_pending") === "1";
   if (wasRedirecting) sessionStorage.removeItem("nova_google_redirect_pending");
   if (result && result.user) {
+    const googleCredential = GoogleAuthProvider.credentialFromResult(result);
+    if (googleCredential?.accessToken) {
+      driveAccessToken = googleCredential.accessToken;
+      driveTokenExpiresAt = Date.now() + 3500 * 1000;
+      driveFolderId = null;
+    }
     $("userLabel").textContent = "Connexion réussie : " + (result.user.displayName || result.user.email || "Google");
-    toast("Bienvenue sur NOVA AI !");
+    toast(googleCredential?.accessToken ? "Google et Google Drive sont connectés !" : "Bienvenue sur NOVA AI !");
   } else if (wasRedirecting) {
     $("userLabel").textContent = "Google n'a pas confirmé la connexion";
     toast("Google est revenu sans confirmer la connexion. Vérifie les paramètres Firebase et les cookies tiers Chrome.");
