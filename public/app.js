@@ -507,7 +507,8 @@ onAuthStateChanged(auth, async user => {
   else { conversations = JSON.parse(localStorage.getItem("nova_conversations") || "[]"); activeId = null; renderMessages(); }
 });
 
-// NOVA LAB — functional workspace\nfunction hubOfflineReply(message) {
+// NOVA LAB — functional workspace
+function hubOfflineReply(message) {
   const text = message.trim();
   if (/^(bonjour|salut|coucou|hello)\b/i.test(text)) return "Salut ! NOVA est en mode hors ligne. Je peux encore t'aider avec les outils locaux : compter les mots, transformer du texte ou créer une checklist. Le modèle IA personnalisé n'est pas encore embarqué sur cet appareil.";
   if (/compte|nombre de mots/i.test(text)) return "Ouvre NOVA LAB → NOVA OFFLINE → « Compter les mots et caractères », puis colle ton texte.";
@@ -678,11 +679,11 @@ $("novaHubContent").addEventListener("click", event => {
   if (button.id === "hubOfflineRun") {
     const value = $("hubOfflineText").value, mode = $("hubOfflineTool").value;
     let result = "";
-    if (mode === "count") result = "Mots : " + (value.trim() ? value.trim().split(/\\s+/).length : 0) + "\\nCaractères : " + value.length + "\\nLignes : " + (value ? value.split(/\\r?\\n/).length : 0);
+    if (mode === "count") result = "Mots : " + (value.trim() ? value.trim().split(/\s+/).length : 0) + "\nCaractères : " + value.length + "\nLignes : " + (value ? value.split(/\r?\n/).length : 0);
     if (mode === "upper") result = value.toLocaleUpperCase("fr-FR");
     if (mode === "lower") result = value.toLocaleLowerCase("fr-FR");
-    if (mode === "clean") result = value.split(/\\s+/).filter(Boolean).join(" ");
-    if (mode === "checklist") result = value.split(/\\r?\\n/).map(line => line.trim()).filter(Boolean).map(line => "☐ " + line).join("\\n");
+    if (mode === "clean") result = value.split(/\s+/).filter(Boolean).join(" ");
+    if (mode === "checklist") result = value.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => "☐ " + line).join("\n");
     $("hubOfflineResult").textContent = result || "Ajoute du texte pour obtenir un résultat.";
     return;
   }
