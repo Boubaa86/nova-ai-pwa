@@ -46,3 +46,16 @@
 .plugin-toggle{padding:7px 10px;border:1px solid #2e6077;border-radius:8px;background:#142b3b;color:#bceefa;font-size:10px;font-weight:700}
 .plugin-toggle.on{border-color:#317c70;background:#12352f;color:#a6f1dc}
 .plugin-toggle:disabled{opacity:.42;cursor:not-allowed}
+
+
+/* NOVA Agent mission planner */
+.agent-dialog-card{max-height:min(88vh,900px);overflow:auto}
+.agent-dialog-card #agentTask{width:100%;box-sizing:border-box;resize:vertical;min-height:86px;padding:12px;border:1px solid #2a4359;border-radius:10px;background:#09121d;color:#e8f5ff;font:inherit;font-size:13px;margin:10px 0}
+.agent-result{margin-top:14px;text-align:left;color:#c5d7e7;font-size:12px;line-height:1.55}
+.agent-result h3{color:#eafaff;margin:8px 0}
+.agent-steps{padding-left:22px;display:flex;flex-direction:column;gap:12px}
+.agent-steps li{padding:10px 12px;border:1px solid #263d51;border-radius:10px;background:#0b1724}
+.agent-steps li strong{color:#dffaff}
+.agent-steps li p{margin:5px 0;color:#a9bdcf}
+.agent-steps li small{color:#79d8d0}
+.agent-notice{padding:10px;border-left:3px solid #41cde6;background:#102234;color:#a9e8f2;border-radius:5px}
