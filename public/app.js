@@ -111,7 +111,8 @@ async function authHeaders() {
   return { "Content-Type": "application/json", "Authorization": "Bearer " + await currentUser.getIdToken() };
 }
 async function sendMessage(text) {
-  const message = (text || $("prompt").value).trim();
+  const rawMessage = (text || $("prompt").value).trim();
+  const message = hubMemoryContext() + rawMessage;
   if (!message || busy) return;
   if (!currentUser) { toast("Connecte-toi pour discuter avec NOVA."); return; }
   $("prompt").value = ""; $("prompt").style.height = "auto";
@@ -501,9 +502,253 @@ onAuthStateChanged(auth, async user => {
   $("signButton").textContent = user ? "Déconnexion" : "Se connecter";
   $("userLabel").textContent = user ? (user.displayName || user.email || "Connecté") : "Non connecté";
   $("avatar").textContent = user ? (user.displayName || "N").slice(0,1).toUpperCase() : "N";
-  if (user) { $("authDialog").close(); await loadCloudConversations(); if (pendingApiPanel) { pendingApiPanel = false; openApiPanel(); } }
+  if (user) { $("authDialog").close(); await loadCloudConversations(); if (pendingApiPanel) { pendingApiPanel = false; openApiPanel(); } if (pendingHubPrompt) { const nextPrompt = pendingHubPrompt; pendingHubPrompt = ""; sendMessage(nextPrompt); } }
   else { conversations = JSON.parse(localStorage.getItem("nova_conversations") || "[]"); activeId = null; renderMessages(); }
 });
+
+// NOVA LAB — functional workspace
+let pendingHubPrompt = "";
+let hubFileText = "";
+let hubFileName = "";
+const HUB_MEMORY_KEY = "nova_memory_v1";
+const HUB_PROJECTS_KEY = "nova_projects_v1";
+const HUB_TASKS_KEY = "nova_tasks_v1";
+function hubRead(key, fallback) {
+  try { const value = JSON.parse(localStorage.getItem(key) || "null"); return Array.isArray(value) ? value : fallback; }
+  catch { return fallback; }
+}
+function hubWrite(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
+function hubEscape(value) {
+  return String(value == null ? "" : value).replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[ch]));
+}
+function hubLaunch(prompt) {
+  $("novaHubDialog").close();
+  if (!currentUser) { pendingHubPrompt = prompt; openAuthDialog(); toast("Connecte-toi pour lancer cette action avec NOVA."); return; }
+  sendMessage(prompt);
+}
+function hubHome() {
+  const cards = [
+    ["agents","✦","NOVA AGENTS","Des assistants spécialisés pour tes missions.","6 agents prêts"],
+    ["search","⌕","DEEP SEARCH","Recherche guidée avec Google et analyse des sources que tu fournis.","Recherche + rapport"],
+    ["studio","✧","NOVA STUDIO","Images, concepts créatifs, storyboards et briefs audio/vidéo.","Créer maintenant"],
+    ["code","</>","NOVA CODE","Créer, corriger, expliquer et tester du code avec NOVA.","Atelier développeur"],
+    ["memory","◉","NOVA MEMORY","Gérer les informations que NOVA peut utiliser dans tes demandes.","Mémoire locale"],
+    ["live","♫","NOVA LIVE","Dicter des messages et écouter les réponses à voix haute.","Voix de l'appareil"],
+    ["files","▤","NOVA FILES","Importer un document texte et demander une analyse.","Importer un fichier"],
+    ["market","▦","MARKETPLACE","Des outils prêts à l'emploi : traduction, cours, rédaction, maths…","8 outils intégrés"],
+    ["projects","▣","NOVA PROJECTS","Créer des espaces de travail avec objectifs et notes.","Gérer les projets"],
+    ["automation","◷","NOVA AUTOMATION","Organiser des tâches et des rappels visibles dans NOVA.","Liste de tâches"]
+  ];
+  $("novaHubContent").innerHTML = '<div class="hub-intro"><strong>Que veux-tu faire ?</strong><span>Choisis un espace : chaque carte ouvre un outil utilisable.</span></div><div class="hub-grid">' +
+    cards.map(c => '<button class="hub-card" data-open-module="' + c[0] + '"><span class="hub-card-icon">' + c[1] + '</span><strong>' + c[2] + '</strong><span>' + c[3] + '</span><small>' + c[4] + '　↗</small></button>').join("") +
+    '</div><div class="hub-extra"><strong>Plus d' + "'" + 'options</strong><span>Exporter tes données, ouvrir une recherche externe, lancer un outil rapide ou créer un projet.</span><button type="button" data-open-module="market">Explorer les outils intégrés →</button><button type="button" data-hub-export="1">Exporter mes données NOVA ↓</button></div>';
+}
+function hubPanel(title, subtitle, body) {
+  $("novaHubContent").innerHTML = '<button class="hub-back" type="button" data-hub-home="1">← Tous les espaces</button><div class="hub-panel-head"><div class="eyebrow">NOVA LAB</div><h3>' + title + '</h3><p>' + subtitle + '</p></div>' + body;
+}
+function hubAgents() {
+  const agents = [
+    ["prof","🎓","Professeur","Explique les cours simplement, pose des questions et corrige tes réponses."],
+    ["dev","💻","Développeur","Conçoit des applications, écrit du code et explique les corrections."],
+    ["research","🔎","Chercheur","Structure une recherche, compare les arguments et prépare un rapport."],
+    ["writer","✍️","Rédacteur","Aide à écrire, reformuler et améliorer des textes."],
+    ["creative","🎨","Directeur artistique","Imagine des concepts, identités visuelles et storyboards."],
+    ["planner","🧭","Chef de projet","Découpe un objectif en étapes, priorités et tâches."]
+  ];
+  hubPanel("NOVA AGENTS","Choisis un agent puis donne-lui une mission. Il utilise le moteur de conversation NOVA.",'<div class="hub-agent-grid">' +
+    agents.map(a => '<button class="hub-agent" data-agent="' + a[0] + '"><b>' + a[1] + ' ' + a[2] + '</b><span>' + a[3] + '</span><small>Lancer cet agent →</small></button>').join("") +
+    '</div>');
+}
+function hubOpenModule(name) {
+  if (name === "agents") return hubAgents();
+  if (name === "search") return hubPanel("DEEP SEARCH","Le moteur de recherche Web intégré n'est pas encore connecté. Cette version ouvre une recherche Google réelle et NOVA peut ensuite analyser les liens ou extraits que tu lui donnes.",'<form id="hubSearchForm" class="hub-form"><label>Ta question de recherche</label><input id="hubSearchQuery" required maxlength="300" placeholder="Ex. Les dernières découvertes sur Mars"><button class="hub-primary">Rechercher sur Google ↗</button></form><div class="hub-note">Après la recherche, copie les liens ou les passages importants dans NOVA pour obtenir un rapport structuré avec comparaison des sources. NOVA ne prétendra pas avoir lu une page que tu ne lui as pas fournie.</div><button class="hub-secondary" data-launch-prompt="Aide-moi à préparer une recherche approfondie. Propose des mots-clés, des critères pour évaluer les sources et un plan de rapport.">Préparer ma recherche avec NOVA</button>');
+  if (name === "studio") return hubPanel("NOVA STUDIO","Crée une image ou prépare les éléments d'un projet vidéo, audio ou graphique.",'<div class="hub-form"><label>Décris ce que tu veux créer</label><textarea id="hubStudioPrompt" rows="3" maxlength="1800" placeholder="Ex. Un logo cosmique cyan pour NOVA AI…"></textarea><div class="hub-actions"><button class="hub-primary" data-studio-image="1">✧ Générer une image</button><button class="hub-secondary" data-studio-story="1">Créer un storyboard</button><button class="hub-secondary" data-studio-audio="1">Préparer un brief audio</button></div></div><div class="hub-note">La génération d'image utilise le service déjà présent dans NOVA. La vidéo et la musique ne sont pas encore générées directement : NOVA peut préparer un storyboard ou un brief prêt à produire.</div>');
+  if (name === "code") return hubPanel("NOVA CODE","Choisis une mission de programmation. NOVA ouvrira une conversation dédiée à ton besoin.",'<div class="hub-action-list"><button data-code-task="new">＋ Créer une application</button><button data-code-task="debug">⌁ Corriger un bug</button><button data-code-task="explain">▤ Expliquer du code</button><button data-code-task="test">✓ Écrire des tests</button><button data-code-task="review">⌕ Vérifier la sécurité et la qualité</button></div><label class="hub-label">Précise ton langage ou ton projet</label><input id="hubCodeContext" placeholder="Ex. JavaScript, Python, site NOVA…"><button class="hub-primary" data-code-custom="1">Lancer NOVA CODE →</button>');
+  if (name === "memory") {
+    const memories = hubRead(HUB_MEMORY_KEY, []);
+    return hubPanel("NOVA MEMORY","Cette mémoire est enregistrée localement dans ce navigateur. Tu peux modifier ou supprimer chaque élément.",'<form id="hubMemoryForm" class="hub-form"><label>Information à mémoriser</label><input id="hubMemoryInput" maxlength="240" required placeholder="Ex. Je préfère les explications courtes"><button class="hub-primary">＋ Ajouter à ma mémoire</button></form><label class="hub-label">Mes éléments (' + memories.length + ')</label><div class="hub-saved-list">' + (memories.length ? memories.map((m,i) => '<div><span>' + hubEscape(m) + '</span><button data-memory-delete="' + i + '" aria-label="Supprimer">×</button></div>').join("") : '<p class="hub-note">Aucune mémoire enregistrée. Ajoute une préférence ou un objectif.</p>') + '</div><label class="hub-check"><input id="hubMemoryUse" type="checkbox" checked> Utiliser ces éléments dans mes prochaines demandes à NOVA</label><div class="hub-note">Les éléments ne quittent pas cet appareil tant que tu ne les inclus pas dans un message. Cette mémoire locale est distincte d'une mémoire synchronisée sur tous les appareils.</div>');
+  }
+  if (name === "live") return hubPanel("NOVA LIVE","Utilise la reconnaissance vocale et la lecture vocale de ton navigateur. La disponibilité dépend de ton appareil et de ton navigateur.",'<div class="hub-voice-card"><div class="hub-voice-orb">♫</div><strong id="hubVoiceStatus">Prêt à écouter</strong><p>Appuie sur le micro, parle, puis relis et envoie ton message à NOVA.</p><button class="hub-primary" id="hubVoiceStart">🎙 Démarrer la dictée</button><button class="hub-secondary" id="hubVoiceRead">▶ Lire la dernière réponse de NOVA</button><button class="hub-secondary" id="hubVoiceStop">■ Arrêter la lecture</button></div><div class="hub-note">La voix utilise les fonctions intégrées du navigateur. Aucun appel vocal en direct bidirectionnel n'est encore connecté au serveur.</div>');
+  if (name === "files") return hubPanel("NOVA FILES","Importe un fichier texte, code, CSV ou JSON. Son contenu sera envoyé à NOVA uniquement lorsque tu appuieras sur Analyser.",'<div class="hub-file-drop"><strong id="hubFileName">Aucun fichier sélectionné</strong><p>Formats pris en charge : TXT, MD, CSV, JSON, HTML, JS, CSS, PY et LOG · 200 Ko max.</p><button class="hub-secondary" id="hubChooseFile">Choisir un fichier</button><button class="hub-primary" id="hubAnalyzeFile" disabled>Analyser avec NOVA →</button></div><div class="hub-note">Les PDF et images ne sont pas encore extraits automatiquement dans cette version.</div>');
+  if (name === "market") {
+    const tools = [
+      ["translate","🌍","Traducteur","Traduire et expliquer les nuances."],
+      ["tutor","🎓","Coach scolaire","Apprendre avec des explications et exercices."],
+      ["writer","✍️","Atelier d'écriture","Rédiger ou améliorer un texte."],
+      ["math","∑","Assistant maths","Résoudre et expliquer étape par étape."],
+      ["ideas","💡","Générateur d'idées","Trouver des idées et les développer."],
+      ["summary","▤","Résumeur","Résumer un texte ou un cours."],
+      ["presentation","▣","Présentations","Construire un plan de diaporama."],
+      ["plan","🗓","Planificateur","Organiser un objectif et ses étapes."]
+    ];
+    return hubPanel("MARKETPLACE","Une mini-bibliothèque d'outils intégrés, utilisables immédiatement sans installer d'extension.",'<div class="hub-agent-grid">' + tools.map(t => '<button class="hub-agent" data-market-tool="' + t[0] + '"><b>' + t[1] + ' ' + t[2] + '</b><span>' + t[3] + '</span><small>Ouvrir l' + "'" + 'outil →</small></button>').join("") + '</div><div class="hub-note">Ce sont des outils et modèles de consignes intégrés, pas encore une boutique d'extensions tierces.</div>');
+  }
+  if (name === "projects") {
+    const projects = hubRead(HUB_PROJECTS_KEY, []);
+    return hubPanel("NOVA PROJECTS","Crée un espace par projet. Les projets sont sauvegardés dans le navigateur de cet appareil.",'<form id="hubProjectForm" class="hub-form"><label>Nom du projet</label><input id="hubProjectName" required maxlength="70" placeholder="Ex. Mon jeu vidéo"><label>Objectif ou description</label><textarea id="hubProjectDesc" rows="2" maxlength="500" placeholder="Ce que tu veux construire…"></textarea><button class="hub-primary">＋ Créer le projet</button></form><div class="hub-saved-list">' + (projects.length ? projects.map((p,i) => '<div class="hub-project-row"><span><b>' + hubEscape(p.name) + '</b><small>' + hubEscape(p.desc || "Aucune description") + '</small></span><button data-project-open="' + i + '">Ouvrir</button><button data-project-delete="' + i + '">×</button></div>').join("") : '<p class="hub-note">Aucun projet pour le moment. Crée ton premier espace ci-dessus.</p>') + '</div>');
+  }
+  if (name === "automation") {
+    const tasks = hubRead(HUB_TASKS_KEY, []);
+    return hubPanel("NOVA AUTOMATION","Crée des tâches et dates de rappel. Les rappels sont vérifiés quand NOVA est ouvert ; les notifications en arrière-plan ne sont pas encore activées.",'<form id="hubTaskForm" class="hub-form"><label>Nouvelle tâche</label><input id="hubTaskName" required maxlength="140" placeholder="Ex. Vérifier la nouvelle version"><label>Date et heure (facultatif)</label><input id="hubTaskDate" type="datetime-local"><button class="hub-primary">＋ Ajouter à ma liste</button></form><div class="hub-saved-list">' + (tasks.length ? tasks.map((t,i) => '<div class="hub-task-row"><label><input type="checkbox" data-task-done="' + i + '"' + (t.done ? ' checked' : '') + '> <span class="' + (t.done ? 'is-done' : '') + '">' + hubEscape(t.name) + '<small>' + hubEscape(t.date ? new Date(t.date).toLocaleString() : "Sans échéance") + '</small></span></label><button data-task-delete="' + i + '">×</button></div>').join("") : '<p class="hub-note">Ta liste est vide. Ajoute une première tâche.</p>') + '</div><button class="hub-secondary" data-launch-prompt="Aide-moi à transformer mon objectif en plan d’action avec des étapes réalistes, des priorités et des échéances.">Faire planifier un objectif par NOVA</button>');
+  }
+}
+function hubMemoryContext() {
+  if (!$("hubMemoryUse") || !$("hubMemoryUse").checked) return "";
+  const memories = hubRead(HUB_MEMORY_KEY, []);
+  return memories.length ? "Contexte personnel fourni par l'utilisateur (mémoire locale NOVA) : " + memories.join(" ; ") + "\\n\\n" : "";
+}
+function hubExport() {
+  const data = {
+    exportedAt: new Date().toISOString(),
+    conversations: conversations,
+    memory: hubRead(HUB_MEMORY_KEY, []),
+    projects: hubRead(HUB_PROJECTS_KEY, []),
+    tasks: hubRead(HUB_TASKS_KEY, [])
+  };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  const a = document.createElement("a"); a.href = url; a.download = "nova-export-" + new Date().toISOString().slice(0,10) + ".json"; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  toast("Export NOVA téléchargé.");
+}
+function hubStartVoice() {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) { $("hubVoiceStatus").textContent = "Dictée non prise en charge par ce navigateur. Utilise le micro du clavier."; return; }
+  const recognition = new Recognition(); recognition.lang = "fr-FR"; recognition.interimResults = false; recognition.maxAlternatives = 1;
+  $("hubVoiceStatus").textContent = "Je t'écoute…";
+  recognition.onresult = event => { $("prompt").value = event.results[0][0].transcript; $("prompt").dispatchEvent(new Event("input")); $("hubVoiceStatus").textContent = "Dictée ajoutée au champ de message."; };
+  recognition.onerror = event => { $("hubVoiceStatus").textContent = "Micro : " + event.error; };
+  recognition.onend = () => { if ($("hubVoiceStatus").textContent === "Je t'écoute…") $("hubVoiceStatus").textContent = "Écoute terminée."; };
+  recognition.start();
+}
+function hubReadLastAnswer() {
+  const item = activeConversation();
+  const answer = item?.messages?.filter(m => m.role === "assistant").slice(-1)[0]?.text;
+  if (!answer) { $("hubVoiceStatus").textContent = "Aucune réponse à lire dans cette discussion."; return; }
+  if (!("speechSynthesis" in window)) { $("hubVoiceStatus").textContent = "Lecture vocale non prise en charge."; return; }
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(answer); utterance.lang = "fr-FR"; utterance.rate = 1;
+  window.speechSynthesis.speak(utterance); $("hubVoiceStatus").textContent = "Lecture de la réponse…";
+}
+function hubCheckReminders() {
+  const now = Date.now(), tasks = hubRead(HUB_TASKS_KEY, []);
+  const due = tasks.filter(t => !t.done && t.date && new Date(t.date).getTime() <= now && !t.notified);
+  if (!due.length) return;
+  due.forEach(t => t.notified = true); hubWrite(HUB_TASKS_KEY, tasks);
+  toast("Rappel NOVA : " + due[0].name + (due.length > 1 ? " (+" + (due.length - 1) + ")" : ""));
+}
+$("novaHubButton").onclick = () => { hubHome(); $("novaHubDialog").showModal(); hubCheckReminders(); };
+$("novaHubClose").onclick = () => $("novaHubDialog").close();
+$("novaHubHome").onclick = hubHome;
+$("novaHubContent").addEventListener("click", event => {
+  const button = event.target.closest("button"); if (!button) return;
+  if (button.dataset.openModule) return hubOpenModule(button.dataset.openModule);
+  if (button.dataset.hubHome) return hubHome();
+  if (button.dataset.hubExport) return hubExport();
+  if (button.dataset.agent) {
+    const prompts = {
+      prof:"Tu es NOVA PROF, un professeur patient. Explique simplement, vérifie ma compréhension avec une question à la fois et adapte le niveau à ma réponse.",
+      dev:"Tu es NOVA DEV, un ingénieur logiciel. Propose une solution complète, explique les fichiers à modifier et vérifie les risques de régression.",
+      research:"Tu es NOVA RESEARCH. Aide-moi à structurer une recherche, distinguer faits et hypothèses, comparer les sources que je fournis et rédiger un rapport.",
+      writer:"Tu es NOVA WRITER. Aide-moi à écrire un texte clair adapté au public et au ton demandés.",
+      creative:"Tu es NOVA CREATIVE DIRECTOR. Propose plusieurs concepts visuels, une direction artistique et des prompts de production détaillés.",
+      planner:"Tu es NOVA PROJECT MANAGER. Transforme mon objectif en étapes, livrables, priorités et liste de tâches."
+    };
+    return hubLaunch(prompts[button.dataset.agent] + "\\n\\nVoici ma mission : ");
+  }
+  if (button.dataset.launchPrompt) return hubLaunch(button.dataset.launchPrompt);
+  if (button.dataset.studioImage) {
+    const value = $("hubStudioPrompt").value.trim(); if (!value) return toast("Décris ton image d'abord.");
+    $("prompt").value = value; $("novaHubDialog").close(); generateImage(); return;
+  }
+  if (button.dataset.studioStory) {
+    const value = $("hubStudioPrompt").value.trim(); if (!value) return toast("Décris ton projet d'abord.");
+    return hubLaunch("Crée un storyboard détaillé en scènes, cadrages, mouvements, textes à l'écran et ambiance pour : " + value);
+  }
+  if (button.dataset.studioAudio) {
+    const value = $("hubStudioPrompt").value.trim(); if (!value) return toast("Décris ton projet d'abord.");
+    return hubLaunch("Prépare un brief musical et sonore complet (émotion, tempo indicatif, instruments, structure, transitions, ambiance) pour : " + value);
+  }
+  if (button.dataset.codeTask) {
+    const tasks = { new:"Aide-moi à créer une application. Commence par clarifier le résultat, puis propose l'architecture et le code.", debug:"Aide-moi à corriger ce bug. Demande-moi le message d'erreur et le code concerné, puis trouve la cause.", explain:"Explique le code que je vais coller, ligne par ligne et avec des exemples.", test:"Écris des tests pertinents pour le code que je vais fournir et explique comment les lancer.", review:"Fais une revue de code : bugs, sécurité, performance, accessibilité et améliorations." };
+    return hubLaunch(tasks[button.dataset.codeTask]);
+  }
+  if (button.dataset.codeCustom) return hubLaunch("NOVA CODE : aide-moi sur ce projet/langage : " + ($("hubCodeContext").value.trim() || "propose-moi un projet de départ") + ". Demande les détails nécessaires et accompagne-moi étape par étape.");
+  if (button.dataset.memoryDelete !== undefined) {
+    const values = hubRead(HUB_MEMORY_KEY, []); values.splice(Number(button.dataset.memoryDelete),1); hubWrite(HUB_MEMORY_KEY,values); return hubOpenModule("memory");
+  }
+  if (button.dataset.marketTool) {
+    const prompts = {
+      translate:"Agis comme un traducteur. Demande le texte et la langue cible, puis traduis en expliquant les expressions difficiles.",
+      tutor:"Agis comme un coach scolaire. Demande la matière et le sujet, explique au niveau collège puis propose un petit exercice.",
+      writer:"Agis comme un atelier d'écriture. Demande le type de texte, le public et le ton, puis aide à produire une version soignée.",
+      math:"Agis comme un assistant de mathématiques. Résous les problèmes étape par étape, explique chaque opération et vérifie le résultat.",
+      ideas:"Aide-moi à trouver 10 idées originales pour mon sujet, puis classe-les par difficulté et coût.",
+      summary:"Aide-moi à résumer un texte ou un cours que je vais coller. Fais une synthèse, les notions clés et une fiche de révision.",
+      presentation:"Aide-moi à préparer un diaporama : propose le plan, le contenu de chaque diapositive et des idées visuelles.",
+      plan:"Aide-moi à organiser un objectif en étapes, priorités, durée estimée et checklist."
+    };
+    return hubLaunch(prompts[button.dataset.marketTool]);
+  }
+  if (button.dataset.projectOpen !== undefined) {
+    const project = hubRead(HUB_PROJECTS_KEY, [])[Number(button.dataset.projectOpen)];
+    if (project) return hubLaunch("Nous travaillons sur mon projet « " + project.name + " ». Description : " + (project.desc || "non précisée") + ". Aide-moi à avancer et demande ce qu'il faut faire ensuite.");
+  }
+  if (button.dataset.projectDelete !== undefined) {
+    const projects = hubRead(HUB_PROJECTS_KEY, []); projects.splice(Number(button.dataset.projectDelete),1); hubWrite(HUB_PROJECTS_KEY,projects); return hubOpenModule("projects");
+  }
+  if (button.dataset.taskDelete !== undefined) {
+    const tasks = hubRead(HUB_TASKS_KEY, []); tasks.splice(Number(button.dataset.taskDelete),1); hubWrite(HUB_TASKS_KEY,tasks); return hubOpenModule("automation");
+  }
+  if (button.id === "hubChooseFile") return $("novaHubFileInput").click();
+  if (button.id === "hubAnalyzeFile") return hubLaunch("Analyse le fichier « " + hubFileName + " ». Fais un résumé, explique les éléments importants, repère les erreurs éventuelles et réponds à mes questions.\\n\\nCONTENU DU FICHIER :\\n" + hubFileText);
+  if (button.id === "hubVoiceStart") return hubStartVoice();
+  if (button.id === "hubVoiceRead") return hubReadLastAnswer();
+  if (button.id === "hubVoiceStop") { if (window.speechSynthesis) window.speechSynthesis.cancel(); $("hubVoiceStatus").textContent = "Lecture arrêtée."; return; }
+});
+$("novaHubContent").addEventListener("submit", event => {
+  event.preventDefault();
+  if (event.target.id === "hubSearchForm") {
+    const q = $("hubSearchQuery").value.trim(); if (!q) return;
+    window.open("https://www.google.com/search?q=" + encodeURIComponent(q), "_blank", "noopener");
+    toast("Recherche Google ouverte. Reviens avec les sources à analyser.");
+  }
+  if (event.target.id === "hubMemoryForm") {
+    const value = $("hubMemoryInput").value.trim(); if (!value) return;
+    const items = hubRead(HUB_MEMORY_KEY, []); if (!items.includes(value)) items.push(value);
+    hubWrite(HUB_MEMORY_KEY, items.slice(-50)); hubOpenModule("memory");
+  }
+  if (event.target.id === "hubProjectForm") {
+    const projects = hubRead(HUB_PROJECTS_KEY, []);
+    projects.unshift({ name:$("hubProjectName").value.trim(), desc:$("hubProjectDesc").value.trim(), createdAt:new Date().toISOString() });
+    hubWrite(HUB_PROJECTS_KEY,projects.slice(0,50)); hubOpenModule("projects"); toast("Projet enregistré sur cet appareil.");
+  }
+  if (event.target.id === "hubTaskForm") {
+    const tasks = hubRead(HUB_TASKS_KEY, []);
+    tasks.unshift({ name:$("hubTaskName").value.trim(), date:$("hubTaskDate").value || "", done:false, notified:false });
+    hubWrite(HUB_TASKS_KEY,tasks.slice(0,100)); hubOpenModule("automation"); toast("Tâche ajoutée.");
+  }
+});
+$("novaHubContent").addEventListener("change", event => {
+  if (event.target.id === "hubTaskDate") return;
+  if (event.target.dataset.taskDone !== undefined) {
+    const tasks = hubRead(HUB_TASKS_KEY, []); const task = tasks[Number(event.target.dataset.taskDone)];
+    if (task) task.done = event.target.checked; hubWrite(HUB_TASKS_KEY,tasks); hubOpenModule("automation");
+  }
+});
+$("novaHubFileInput").addEventListener("change", async event => {
+  const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
+  if (file.size > 200 * 1024) { toast("Fichier trop volumineux : limite 200 Ko."); return; }
+  try {
+    hubFileText = await file.text(); hubFileName = file.name;
+    if (!hubFileText.trim()) throw new Error("Le fichier ne contient pas de texte lisible.");
+    hubPanel("NOVA FILES","Fichier prêt à analyser.",'<div class="hub-file-drop"><strong>' + hubEscape(file.name) + '</strong><p>' + file.size + ' octets · aperçu limité aux 2 000 premiers caractères</p><pre class="hub-file-preview">' + hubEscape(hubFileText.slice(0,2000)) + '</pre><button class="hub-primary" id="hubAnalyzeFile">Analyser avec NOVA →</button><button class="hub-secondary" data-hub-home="1">Retour aux outils</button></div>');
+  } catch (error) { hubFileText = ""; toast(error.message || "Lecture du fichier impossible."); }
+});
+if ($("sendButton") && !$("sendButton").dataset.memoryHooked) {
+  $("sendButton").dataset.memoryHooked = "1";
+}
+hubCheckReminders();
+
 renderMessages();
 fetch(apiUrl("/api/health")).then(r => r.json()).then(data => {
   $("modelState").textContent = data.modelConfigured ? "NOVA AI · prête" : "NOVA AI · à relier";
