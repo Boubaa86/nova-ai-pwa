@@ -551,7 +551,7 @@ function hubHome() {
     ["memory","◉","NOVA MEMORY","Gérer les informations que NOVA peut utiliser dans tes demandes.","Mémoire locale"],
     ["live","♫","NOVA LIVE","Dicter des messages et écouter les réponses à voix haute.","Voix de l&apos;appareil"],
     ["files","▤","NOVA FILES","Importer un document texte et demander une analyse.","Importer un fichier"],
-    ["market","▦","MARKETPLACE","Des outils prêts à l'emploi : traduction, cours, rédaction, maths…","8 outils intégrés"],
+    ["market","▦","MARKETPLACE","Des outils prêts à l'emploi : traduction, cours, rédaction, maths…","100 outils guidés"],
     ["projects","▣","NOVA PROJECTS","Créer des espaces de travail avec objectifs et notes.","Gérer les projets"],
     ["automation","◷","NOVA AUTOMATION","Organiser des tâches et des rappels visibles dans NOVA.","Liste de tâches"],
     ["model","◈","NOVA MODEL","État du modèle personnalisé Qwen + LoRA et options locales.","Modèle IA"],
