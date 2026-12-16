@@ -290,12 +290,12 @@ app.post("/api/agent/plan", requireFirebaseUser, async (req, res) => {
     "Ne demande jamais de mot de passe, de clé API ou de secret.",
     `Réponds uniquement en JSON valide au format : {"title":"…","summary":"…","steps":[{"title":"…","detail":"…","needsApproval":false}]}` ,
     "Mission de l'utilisateur : " + task
-  ].join("\\n");
+  ].join("\n");
   try {
     const result = await callNova(instruction, "nova-agent-" + String(req.user.uid).slice(0, 40));
     let plan;
     try {
-      const raw = result.response.replace(/^\\s*```(?:json)?/i, "").replace(/```\\s*$/, "").trim();
+      const raw = result.response.replace(/^\s*```(?:json)?/i, "").replace(/```\s*$/, "").trim();
       plan = JSON.parse(raw);
     } catch {
       return res.status(502).json({ error: "Le modèle n'a pas renvoyé un plan structuré. Réessaie avec une mission plus précise." });
