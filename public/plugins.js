@@ -91,7 +91,7 @@ function render() {
         finally { run.disabled = false; }
       });
       field.addEventListener("keydown", event => { if (event.key === "Enter") run.click(); });
-      tool.append(field, run, output); card.append(tool);
+      tool.append(field, run, output); bottom.append(tool);
     }
 
     bottom.append(status, toggle);
