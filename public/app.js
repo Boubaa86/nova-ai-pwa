@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getAuth, GoogleAuthProvider, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { firebaseConfig } from "./firebase-config.js";
 
 const $ = id => document.getElementById(id);
@@ -21,7 +21,7 @@ function toast(message) {
 function save() {
   localStorage.setItem("nova_conversations", JSON.stringify(conversations.slice(-40)));
   const item = conversations.find(c => c.id === activeId);
-  if (currentUser && item) syncConversation(item);
+  if (currentUser && item && item.messages.length > 0) syncConversation(item);
 }
 let cloudSyncQueue = Promise.resolve();
 function syncConversation(item) {
@@ -40,7 +40,7 @@ async function loadCloudConversations() {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Synchronisation indisponible.");
     const merged = new Map((data.conversations || []).map(c => [c.id, c]));
-    for (const local of conversations) if (!merged.has(local.id)) merged.set(local.id, local);
+    for (const local of conversations) if (local.messages?.length && !merged.has(local.id)) merged.set(local.id, local);
     conversations = [...merged.values()].sort((a,b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))).slice(0,40);
     localStorage.setItem("nova_conversations", JSON.stringify(conversations));
     renderMessages();
@@ -48,10 +48,14 @@ async function loadCloudConversations() {
 }
 
 function activeConversation() {
-  let item = conversations.find(c => c.id === activeId);
+  return conversations.find(c => c.id === activeId) || null;
+}
+function ensureConversation() {
+  let item = activeConversation();
   if (!item) {
     item = { id: crypto.randomUUID(), title: "Nouvelle discussion", messages: [] };
-    conversations.unshift(item); activeId = item.id; save();
+    conversations.unshift(item);
+    activeId = item.id;
   }
   return item;
 }
@@ -85,7 +89,7 @@ function addMessage(role, text, persist = true) {
   row.append(avatar, bubble); $("messages").appendChild(row);
   $("chatArea").scrollTop = $("chatArea").scrollHeight;
   if (persist) {
-    const c = activeConversation(); c.messages.push({ role, text });
+    const c = ensureConversation(); c.messages.push({ role, text });
     if (role === "user" && c.messages.length === 1) c.title = text.slice(0, 38) || "Discussion";
     save(); renderHistory();
   }
@@ -93,18 +97,18 @@ function addMessage(role, text, persist = true) {
 function renderMessages() {
   $("messages").innerHTML = "";
   const c = activeConversation();
-  $("welcome").hidden = c.messages.length > 0;
-  c.messages.forEach(m => addMessage(m.role, m.text, false));
+  $("welcome").hidden = Boolean(c && c.messages.length > 0);
+  (c?.messages || []).forEach(m => addMessage(m.role, m.text, false));
   renderHistory();
 }
 async function authHeaders() {
-  if (!currentUser) throw new Error("Connecte-toi avec Google d'abord.");
+  if (!currentUser) throw new Error("Connecte-toi d'abord.");
   return { "Content-Type": "application/json", "Authorization": "Bearer " + await currentUser.getIdToken() };
 }
 async function sendMessage(text) {
   const message = (text || $("prompt").value).trim();
   if (!message || busy) return;
-  if (!currentUser) { toast("Connecte-toi avec Google pour discuter avec NOVA."); return; }
+  if (!currentUser) { toast("Connecte-toi pour discuter avec NOVA."); return; }
   $("prompt").value = ""; $("prompt").style.height = "auto";
   $("welcome").hidden = true; addMessage("user", message);
   busy = true; $("sendButton").disabled = true;
@@ -127,7 +131,7 @@ async function sendMessage(text) {
 async function generateImage() {
   const prompt = $("prompt").value.trim();
   if (!prompt || busy) { if (!prompt) toast("Décris l'image que tu veux créer."); return; }
-  if (!currentUser) { toast("Connecte-toi avec Google pour créer une image."); return; }
+  if (!currentUser) { toast("Connecte-toi pour créer une image."); return; }
   $("prompt").value = ""; $("prompt").style.height = "auto";
   $("welcome").hidden = true; addMessage("user", "Crée une image : " + prompt);
   busy = true; $("sendButton").disabled = true; $("generateButton").disabled = true;
@@ -235,7 +239,7 @@ async function deletePersonalFile(file) {
   } catch (error) { toast(error.message); }
 }
 function openPersonalStorage() {
-  if (!currentUser) { toast("Connecte-toi avec Google pour accéder à ton espace personnel."); return; }
+  if (!currentUser) { toast("Connecte-toi pour accéder à ton espace personnel."); return; }
   $("storageDialog").showModal();
   loadPersonalStorage();
 }
@@ -295,6 +299,11 @@ async function revokeApiKey() {
   finally { $("apiRevokeButton").disabled = false; }
 }
 
+$("authClose").onclick = () => $("authDialog").close();
+$("authGoogle").onclick = signInGoogle;
+$("emailAuthForm").addEventListener("submit", submitEmailAuth);
+$("authModeToggle").onclick = () => setEmailAuthMode(emailAuthMode === "login" ? "signup" : "login");
+$("authForgot").onclick = resetEmailPassword;
 $("personalSpaceButton").onclick = openPersonalStorage;
 $("storageClose").onclick = () => $("storageDialog").close();
 $("storageUploadButton").onclick = () => $("storageFileInput").click();
@@ -311,27 +320,82 @@ $("prompt").addEventListener("input", () => { $("prompt").style.height = "auto";
 document.querySelectorAll(".suggestion").forEach(b => b.onclick = () => sendMessage(b.dataset.prompt));
 $("newChat").onclick = () => { activeId = null; renderMessages(); $("sidebar").classList.remove("open"); };
 $("menuButton").onclick = () => $("sidebar").classList.toggle("open");
-$("signButton").onclick = async () => {
-  if (currentUser) {
-    try { await signOut(auth); }
-    catch (error) { toast(error.message || "Déconnexion impossible."); }
-    return;
-  }
+function openAuthDialog() {
+  $("authError").textContent = "";
+  $("authDialog").showModal();
+}
+async function signInGoogle() {
   try {
-    $("userLabel").textContent = "Ouverture de Google…";
+    $("authGoogle").disabled = true;
+    $("authGoogle").textContent = "Ouverture de Google…";
     await setPersistence(auth, browserLocalPersistence);
     sessionStorage.setItem("nova_google_redirect_pending", "1");
     await signInWithRedirect(auth, provider);
   } catch (error) {
     sessionStorage.removeItem("nova_google_redirect_pending");
-    console.error("Erreur avant redirection Google :", error);
-    $("userLabel").textContent = "Connexion Google échouée";
-    toast((error.code ? error.code + " — " : "") + (error.message || "Connexion Google impossible."));
+    $("authError").textContent = error.message || "Connexion Google impossible.";
+    $("authGoogle").disabled = false;
+    $("authGoogle").innerHTML = '<span class="google-g">G</span> Continuer avec Google';
   }
+}
+let emailAuthMode = "login";
+function setEmailAuthMode(mode) {
+  emailAuthMode = mode;
+  const create = mode === "signup";
+  $("authTitle").textContent = create ? "Créer ton compte" : "Connecte-toi à NOVA";
+  $("authSubtitle").textContent = create ? "Crée ton compte pour retrouver tes discussions et tes fichiers." : "Retrouve tes discussions et ton espace personnel sur tous tes appareils.";
+  $("authSubmit").textContent = create ? "Créer mon compte" : "Se connecter";
+  $("authModeText").textContent = create ? "Tu as déjà un compte ?" : "Pas encore de compte ?";
+  $("authModeToggle").textContent = create ? "Se connecter" : "Créer un compte";
+  $("authForgot").hidden = create;
+  $("authPassword").autocomplete = create ? "new-password" : "current-password";
+  $("authError").textContent = "";
+}
+async function submitEmailAuth(event) {
+  event.preventDefault();
+  const email = $("authEmail").value.trim();
+  const password = $("authPassword").value;
+  $("authSubmit").disabled = true;
+  $("authError").textContent = "";
+  try {
+    await setPersistence(auth, browserLocalPersistence);
+    if (emailAuthMode === "signup") await createUserWithEmailAndPassword(auth, email, password);
+    else await signInWithEmailAndPassword(auth, email, password);
+    $("authDialog").close();
+    $("authPassword").value = "";
+    toast(emailAuthMode === "signup" ? "Compte NOVA créé !" : "Connexion réussie !");
+  } catch (error) {
+    const messages = {
+      "auth/email-already-in-use":"Cette adresse e-mail possède déjà un compte.",
+      "auth/invalid-email":"Cette adresse e-mail n'est pas valide.",
+      "auth/weak-password":"Choisis un mot de passe plus solide (6 caractères minimum).",
+      "auth/invalid-credential":"Adresse e-mail ou mot de passe incorrect.",
+      "auth/user-not-found":"Aucun compte ne correspond à cette adresse.",
+      "auth/too-many-requests":"Trop de tentatives. Réessaie plus tard.",
+      "auth/operation-not-allowed":"La connexion par e-mail n'est pas encore activée dans Firebase."
+    };
+    $("authError").textContent = messages[error.code] || error.message || "Connexion impossible.";
+  } finally { $("authSubmit").disabled = false; }
+}
+async function resetEmailPassword() {
+  const email = $("authEmail").value.trim();
+  if (!email) { $("authError").textContent = "Entre ton adresse e-mail avant de demander un lien de réinitialisation."; return; }
+  try {
+    await sendPasswordResetEmail(auth, email);
+    $("authError").textContent = "Si un compte existe pour cette adresse, un e-mail de réinitialisation va être envoyé.";
+  } catch (error) {
+    $("authError").textContent = error.code === "auth/invalid-email" ? "Adresse e-mail invalide." : "Impossible d'envoyer le lien pour le moment.";
+  }
+}
+$("signButton").onclick = async () => {
+  if (currentUser) {
+    try { await signOut(auth); }
+    catch (error) { toast(error.message || "Déconnexion impossible."); }
+  } else openAuthDialog();
 };
-$("profileButton").onclick = async () => { if (currentUser) await signOut(auth); else $("signButton").click(); };
+$("profileButton").onclick = async () => { if (currentUser) await signOut(auth); else openAuthDialog(); };
 $("apiAccessButton").onclick = () => {
-  if (!currentUser) { toast("Connecte-toi avec Google pour demander une clé API."); return; }
+  if (!currentUser) { toast("Connecte-toi pour demander une clé API."); return; }
   openApiPanel();
 };
 $("apiDialogClose").onclick = () => $("apiDialog").close();
@@ -359,10 +423,11 @@ getRedirectResult(auth).then(result => {
 });
 onAuthStateChanged(auth, async user => {
   currentUser = user;
-  $("signButton").textContent = user ? "Déconnexion" : "Connexion Google";
+  $("signButton").textContent = user ? "Déconnexion" : "Se connecter";
   $("userLabel").textContent = user ? (user.displayName || user.email || "Connecté") : "Non connecté";
   $("avatar").textContent = user ? (user.displayName || "N").slice(0,1).toUpperCase() : "N";
-  if (user) await loadCloudConversations();
+  if (user) { $("authDialog").close(); await loadCloudConversations(); }
+  else { conversations = JSON.parse(localStorage.getItem("nova_conversations") || "[]"); activeId = null; renderMessages(); }
 });
 renderMessages();
 fetch(apiUrl("/api/health")).then(r => r.json()).then(data => {
