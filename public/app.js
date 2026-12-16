@@ -152,14 +152,20 @@ async function generateImage() {
     }
     const blob = await response.blob();
     const imageUrl = URL.createObjectURL(blob);
+    addMessage("assistant", "Image générée : " + prompt);
     const row = document.createElement("div"); row.className = "message assistant";
     const avatar = document.createElement("div"); avatar.className = "message-avatar"; avatar.textContent = "✦";
     const bubble = document.createElement("div"); bubble.className = "bubble image-bubble";
     const caption = document.createElement("div"); caption.textContent = "Voici ton image créée par NOVA.";
     const img = document.createElement("img"); img.src = imageUrl; img.alt = prompt; img.className = "generated-image";
-    bubble.append(caption, img); row.append(avatar, bubble); $("messages").appendChild(row);
+    const actions = document.createElement("div"); actions.className = "generated-image-actions";
+    const download = document.createElement("a"); download.className = "generated-image-download"; download.href = imageUrl;
+    download.download = "nova-image-" + new Date().toISOString().replace(/[:.]/g, "-") + ".jpg";
+    download.textContent = "↓ Télécharger l’image";
+    actions.appendChild(download);
+    bubble.append(caption, img, actions); row.append(avatar, bubble); $("messages").appendChild(row);
     $("chatArea").scrollTop = $("chatArea").scrollHeight;
-    toast("Image créée !");
+    toast("Image créée ! Tu peux maintenant la télécharger.");
   } catch (error) { addMessage("assistant", "Je n'ai pas pu créer l'image. " + error.message); }
   finally { wait.remove(); busy = false; $("sendButton").disabled = false; $("generateButton").disabled = false; $("prompt").focus(); }
 }
