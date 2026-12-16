@@ -16,6 +16,7 @@
     <aside class="sidebar" id="sidebar">
       <div class="brand"><div class="brand-mark">✦</div><div><strong>NOVA</strong><small>AI ASSISTANT</small></div></div>
       <button class="new-chat" id="newChat">＋ Nouvelle discussion</button>
+      <button class="personal-space-button" id="personalSpaceButton"><span>▣</span> Mon espace personnel <small>500 Mo</small></button>
       <button class="api-access-button" id="apiAccessButton"><span class="api-button-icon">⌘</span><span><strong>Obtenir une clé API</strong><small>Accès développeur NOVA</small></span><span class="api-arrow">↗</span></button>
       <div class="side-label">CONVERSATIONS</div>
       <input id="historySearch" class="history-search" type="search" placeholder="Rechercher une discussion…" aria-label="Rechercher dans les conversations">
@@ -55,6 +56,22 @@
       </footer>
     </main>
   </div>
+  <dialog class="api-dialog storage-dialog" id="storageDialog">
+    <div class="api-dialog-card storage-card">
+      <button class="dialog-close" id="storageClose" aria-label="Fermer">×</button>
+      <div class="api-modal-icon">▣</div>
+      <div class="eyebrow">NOVA CLOUD</div>
+      <h2>Mon espace personnel</h2>
+      <p class="api-description">Tes fichiers restent privés et séparés de ceux des autres comptes.</p>
+      <div class="storage-meter"><div class="storage-meter-fill" id="storageMeterFill"></div></div>
+      <div class="storage-usage" id="storageUsage">0 Mo utilisés sur 500 Mo</div>
+      <div class="storage-status" id="storageStatus">Connexion au stockage…</div>
+      <input id="storageFileInput" type="file" hidden>
+      <button class="api-generate-button" id="storageUploadButton">＋ Ajouter un fichier</button>
+      <div class="storage-file-list" id="storageFileList"></div>
+      <div class="api-modal-foot">Limite par fichier : 25 Mo · Espace total : 500 Mo</div>
+    </div>
+  </dialog>
   <dialog class="api-dialog" id="apiDialog">
     <div class="api-dialog-card">
       <button class="dialog-close" id="apiDialogClose" aria-label="Fermer">×</button>
