@@ -91,7 +91,8 @@ app.get("/api/health", (_req, res) => {
     authenticationConfigured: firebaseReady,
     apiKeyServiceConfigured: firebaseReady,
     conversationSyncConfigured: firebaseReady,
-    imageGenerationConfigured: false,
+    imageGenerationConfigured: Boolean(process.env.NOVA_API_URL && process.env.NOVA_API_KEY),
+    imageGenerationEndToEndTested: false,
     webSearchConfigured: false,
     voiceConfigured: false,
     fileAnalysisConfigured: false
