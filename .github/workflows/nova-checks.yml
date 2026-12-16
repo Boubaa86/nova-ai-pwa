@@ -1,0 +1,29 @@
+name: NOVA quality checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, ultimate-phase-1-5]
+
+jobs:
+  syntax-and-dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm install
+      - name: Check backend JavaScript
+        run: node --check server.js
+      - name: Check browser module JavaScript
+        run: node --input-type=module --check < public/app.js
+      - name: Verify required app files
+        run: |
+          test -s public/index.html
+          test -s public/styles.css
+          test -s public/firebase-config.js
+          test -s public/sw.js
