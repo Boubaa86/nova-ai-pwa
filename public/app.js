@@ -132,10 +132,11 @@ async function sendMessage(text) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Erreur de connexion.");
     addMessage("assistant", data.response || "Je n'ai pas reçu de réponse.");
-    if (labPrefs.voiceOutput && "speechSynthesis" in window) {
+    if ((novaSettings.voiceOutput || labPrefs.voiceOutput) && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(data.response || "");
-      utterance.lang = "fr-FR";
+      utterance.lang = novaSettings.language === "en" ? "en-US" : "fr-FR";
+      utterance.rate = Number(novaSettings.voiceRate || 1);
       window.speechSynthesis.speak(utterance);
     }
     $("modelState").textContent = data.model || "NOVA MODEL";
@@ -574,6 +575,57 @@ $("agentDialog")?.addEventListener("click", event => {
   if (event.target === $("agentDialog")) $("agentDialog").close();
 });
 $("agentForm")?.addEventListener("submit", prepareAgentPlan);
+
+
+const SETTINGS_KEY = "nova_preferences_v1";
+const defaultSettings = {language:"fr",enterSend:true,suggestions:true,reducedMotion:false,theme:"dark",accent:"cyan",textSize:"medium",learning:false,voiceOutput:false,voiceRate:"1",notifications:false};
+function readSettings(){try{return {...defaultSettings,...JSON.parse(localStorage.getItem(SETTINGS_KEY)||"{}")};}catch{return {...defaultSettings};}}
+let novaSettings=readSettings();
+function applySettings(){
+ document.documentElement.dataset.theme=novaSettings.theme;
+ document.documentElement.dataset.accent=novaSettings.accent;
+ document.documentElement.dataset.textSize=novaSettings.textSize;
+ document.documentElement.dataset.reducedMotion=String(Boolean(novaSettings.reducedMotion));
+ const welcome=$("welcome"); if(welcome) welcome.classList.toggle("settings-hide-suggestions",!novaSettings.suggestions);
+}
+function saveSettings(){
+ localStorage.setItem(SETTINGS_KEY,JSON.stringify(novaSettings));
+ applySettings();
+ $("settingsSaved").textContent="Enregistré ✓";
+}
+function openSettings(){
+ const fields={settingLanguage:"language",settingEnterSend:"enterSend",settingSuggestions:"suggestions",settingReducedMotion:"reducedMotion",settingTheme:"theme",settingAccent:"accent",settingTextSize:"textSize",settingLearning:"learning",settingVoiceOutput:"voiceOutput",settingVoiceRate:"voiceRate",settingNotifications:"notifications"};
+ for(const [id,key] of Object.entries(fields)){const el=$(id);if(el){if(el.type==="checkbox")el.checked=Boolean(novaSettings[key]);else el.value=novaSettings[key];}}
+ $("settingsAccount").textContent=currentUser?.email||currentUser?.displayName||"Non connecté";
+ fetch(apiUrl("/api/health")).then(r=>r.json()).then(d=>$("settingsServer").textContent=d.modelConfigured?"Connecté · "+(d.model||"NOVA AI"):"Modèle à configurer").catch(()=>$("settingsServer").textContent="Indisponible");
+ $("settingsDialog").showModal();
+}
+$("settingsOpen")?.addEventListener("click",openSettings);
+$("settingsClose")?.addEventListener("click",()=>$("settingsDialog").close());
+$("settingsDone")?.addEventListener("click",()=>$("settingsDialog").close());
+$("settingsDialog")?.addEventListener("click",e=>{if(e.target===$("settingsDialog"))$("settingsDialog").close();});
+document.querySelectorAll("[data-settings-tab]").forEach(button=>button.addEventListener("click",()=>{
+ document.querySelectorAll("[data-settings-tab]").forEach(b=>b.classList.toggle("active",b===button));
+ document.querySelectorAll("[data-settings-panel]").forEach(panel=>panel.classList.toggle("active",panel.dataset.settingsPanel===button.dataset.settingsTab));
+}));
+const settingMap={settingLanguage:"language",settingEnterSend:"enterSend",settingSuggestions:"suggestions",settingReducedMotion:"reducedMotion",settingTheme:"theme",settingAccent:"accent",settingTextSize:"textSize",settingLearning:"learning",settingVoiceOutput:"voiceOutput",settingVoiceRate:"voiceRate",settingNotifications:"notifications"};
+for(const [id,key] of Object.entries(settingMap))$(id)?.addEventListener("change",e=>{novaSettings[key]=e.target.type==="checkbox"?e.target.checked:e.target.value;saveSettings();});
+$("settingsNotificationTest")?.addEventListener("click",async()=>{
+ if(!("Notification" in window)){toast("Les notifications ne sont pas prises en charge ici.");return;}
+ try{const permission=await Notification.requestPermission();novaSettings.notifications=permission==="granted";$("settingNotifications").checked=novaSettings.notifications;saveSettings();if(novaSettings.notifications)new Notification("NOVA AI",{body:"Les notifications sont activées."});else toast("Autorisation de notification refusée.");}catch{toast("Impossible d'activer les notifications.");}
+});
+$("settingsExport")?.addEventListener("click",()=>{
+ const blob=new Blob([JSON.stringify({exportedAt:new Date().toISOString(),conversations},null,2)],{type:"application/json"});
+ const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="nova-conversations.json";a.click();URL.revokeObjectURL(url);
+});
+$("settingsClearHistory")?.addEventListener("click",()=>{
+ if(!confirm("Effacer toutes les discussions enregistrées localement sur cet appareil ?"))return;
+ conversations=[];activeId=null;localStorage.removeItem("nova_conversations");renderMessages();toast("Historique local effacé.");
+});
+$("prompt")?.addEventListener("keydown",event=>{
+ if(event.key==="Enter"&&!event.shiftKey&&novaSettings.enterSend){event.preventDefault();sendMessage();}
+});
+applySettings();
 
 renderMessages();
 fetch(apiUrl("/api/health")).then(r => r.json()).then(data => {
