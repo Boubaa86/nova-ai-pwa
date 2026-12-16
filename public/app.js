@@ -23,13 +23,16 @@ function save() {
   const item = conversations.find(c => c.id === activeId);
   if (currentUser && item) syncConversation(item);
 }
-async function syncConversation(item) {
-  try {
-    await fetch(apiUrl("/api/conversations/" + encodeURIComponent(item.id)), {
-      method: "PUT", headers: await authHeaders(),
-      body: JSON.stringify({ title: item.title, messages: item.messages.slice(-200) })
+let cloudSyncQueue = Promise.resolve();
+function syncConversation(item) {
+  const snapshot = { title: item.title, messages: item.messages.slice(-200) };
+  cloudSyncQueue = cloudSyncQueue.catch(() => {}).then(async () => {
+    const response = await fetch(apiUrl("/api/conversations/" + encodeURIComponent(item.id)), {
+      method: "PUT", headers: await authHeaders(), body: JSON.stringify(snapshot)
     });
-  } catch (error) { console.warn("NOVA cloud sync:", error.message); }
+    if (!response.ok) throw new Error("Synchronisation refusée (" + response.status + ").");
+  }).catch(error => console.warn("NOVA cloud sync:", error.message));
+  return cloudSyncQueue;
 }
 async function loadCloudConversations() {
   try {
