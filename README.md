@@ -95,3 +95,16 @@ Dans Firebase Console > Authentication > Sign-in method, le fournisseur **Email/
 ## Historique sans discussions vides
 
 Une discussion n'est créée qu'au moment où le premier message utilisateur est ajouté. Le bouton « Nouvelle discussion » prépare simplement un écran vide : il ne crée ni entrée d'historique locale ni document Firestore. La synchronisation cloud ne sauvegarde que les conversations contenant au moins un message.
+
+
+## Espace cloud personnel — Google Drive
+
+L'espace personnel utilise le compte Google de chaque utilisateur et crée un dossier privé **NOVA AI** dans son Drive. L'application demande le scope OAuth `drive.file`, limité aux fichiers et dossiers créés ou ouverts par NOVA. La limite applicative est de 500 Mo par utilisateur et 25 Mo par fichier. Les octets sont transférés directement entre le navigateur et Google Drive ; aucun bucket R2 ni secret Drive n'est stocké sur Render.
+
+**Configuration nécessaire avant utilisation :**
+1. Dans Google Cloud Console, sélectionner le projet OAuth associé à Firebase et activer **Google Drive API**.
+2. Conserver le fournisseur Google activé dans Firebase Authentication et les domaines NOVA autorisés.
+3. Vérifier l'écran de consentement OAuth et que le scope `https://www.googleapis.com/auth/drive.file` est autorisé.
+4. Activer aussi le fournisseur **Email/Password** dans Firebase Authentication pour la connexion e-mail.
+
+Après une connexion Google, l'application reçoit un jeton d'accès Drive temporaire. À son expiration ou après rechargement, l'utilisateur doit reconnecter Google Drive. Les fichiers restent dans son compte Drive. La limite de 500 Mo est contrôlée par l'interface NOVA ; elle ne remplace pas le quota global Google Drive et doit être considérée comme une limite applicative.
