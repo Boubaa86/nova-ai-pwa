@@ -13,18 +13,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
       - name: Install dependencies
         run: npm install
       - name: Check backend JavaScript
         run: |
           node --check server.js
           node --check plugins-router.js
-          node --check server.js
       - name: Check browser module JavaScript
         run: |
           node --input-type=module --check < public/app.js
           node --input-type=module --check < public/plugins.js
+          node --input-type=module --check < public/labs.js
       - name: Verify required app files
         run: |
           test -s public/index.html
