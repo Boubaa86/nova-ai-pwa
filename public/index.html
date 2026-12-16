@@ -17,6 +17,7 @@
       <div class="brand"><div class="brand-mark">✦</div><div><strong>NOVA</strong><small>AI ASSISTANT</small></div></div>
       <button class="new-chat" id="newChat">＋ Nouvelle discussion</button>
       <button class="personal-space-button" id="personalSpaceButton"><span>▣</span> Mon espace personnel <small>500 Mo</small></button>
+      <button class="plugins-access-button" id="pluginsAccessButton"><span>✧</span><span><strong>Explorer les plugins</strong><small>Ajouter des outils à NOVA</small></span><span class="api-arrow">↗</span></button>
       <button class="api-access-button" id="apiAccessButton"><span class="api-button-icon">⌘</span><span><strong>Obtenir une clé API</strong><small>Accès développeur NOVA</small></span><span class="api-arrow">↗</span></button>
       <div class="side-label">CONVERSATIONS</div>
       <input id="historySearch" class="history-search" type="search" placeholder="Rechercher une discussion…" aria-label="Rechercher dans les conversations">
@@ -98,6 +99,18 @@
       <div class="api-modal-foot">Google Drive personnel · Limite NOVA : 500 Mo par utilisateur · 25 Mo par fichier</div>
     </div>
   </dialog>
+  <dialog class="api-dialog" id="pluginsDialog">
+    <div class="api-dialog-card plugins-dialog-card">
+      <button class="dialog-close" id="pluginsDialogClose" aria-label="Fermer">×</button>
+      <div class="api-modal-icon">✧</div>
+      <div class="eyebrow">NOVA PLUGIN STORE</div>
+      <h2>Centre de plugins</h2>
+      <p class="api-description">Active les outils que NOVA peut utiliser. Chaque plugin est isolé et ses autorisations sont contrôlées.</p>
+      <div class="plugins-summary" id="pluginsSummary">Chargement du catalogue…</div>
+      <div class="plugins-list" id="pluginsList"></div>
+      <div class="api-modal-foot">Les plugins « Bientôt » ne sont pas encore exécutables. NOVA n’exécute pas de code inconnu téléchargé depuis Internet.</div>
+    </div>
+  </dialog>
   <dialog class="api-dialog" id="apiDialog">
     <div class="api-dialog-card">
       <button class="dialog-close" id="apiDialogClose" aria-label="Fermer">×</button>
@@ -127,5 +140,6 @@
   </dialog>
   <div class="toast" id="toast" role="status"></div>
   <script type="module" src="/app.js"></script>
+  <script type="module" src="/plugins.js"></script>
 </body>
 </html>
