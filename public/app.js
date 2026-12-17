@@ -644,6 +644,7 @@ function hubHome() {
     ["search","⌕","DEEP SEARCH","Recherche guidée avec Google et analyse des sources que tu fournis.","Recherche + rapport"],
     ["studio","✧","NOVA STUDIO","Images, concepts créatifs, storyboards et briefs audio/vidéo.","Créer maintenant"],
     ["code","</>","NOVA CODE","Créer, corriger, expliquer et tester du code avec NOVA.","Atelier développeur"],
+    ["python","🐍","PYTHON RUNNER","Exécuter du vrai code Python directement dans ton navigateur.","Exécution Python"],
     ["memory","◉","NOVA MEMORY","Gérer les informations que NOVA peut utiliser dans tes demandes.","Mémoire locale"],
     ["live","♫","NOVA LIVE","Dicter des messages et écouter les réponses à voix haute.","Voix de l&apos;appareil"],
     ["files","▤","NOVA FILES","Importer un document texte et demander une analyse.","Importer un fichier"],
@@ -674,11 +675,130 @@ function hubAgents() {
     agents.map(a => '<button class="hub-agent" data-agent="' + a[0] + '"><b>' + a[1] + ' ' + a[2] + '</b><span>' + a[3] + '</span><small>Lancer cet agent →</small></button>').join("") +
     '</div>');
 }
+let hubPythonWorker = null;
+let hubPythonReady = false;
+let hubPythonPending = null;
+let hubPythonTimer = null;
+const HUB_PYTHON_WORKER = String.raw`
+importScripts("https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js");
+let pyodide;
+let busy = false;
+let output = "";
+async function boot() {
+  pyodide = await loadPyodide({
+    stdout: text => { output += text + "\n"; self.postMessage({type:"stdout", text}); },
+    stderr: text => { output += text + "\n"; self.postMessage({type:"stderr", text}); }
+  });
+  self.fetch = () => Promise.reject(new Error("Accès réseau désactivé dans l'exécuteur Python."));
+  self.WebSocket = undefined;
+  self.EventSource = undefined;
+  self.importScripts = () => { throw new Error("Chargement de scripts externes désactivé."); };
+  self.postMessage({type:"ready"});
+}
+self.onmessage = async event => {
+  if (event.data?.type !== "run" || !pyodide || busy) return;
+  busy = true; output = "";
+  try {
+    const result = await pyodide.runPythonAsync(String(event.data.code || ""));
+    let value = "";
+    if (result !== undefined && result !== null && String(result) !== "None") value = String(result);
+    if (result && typeof result.destroy === "function") result.destroy();
+    self.postMessage({type:"done", output, value});
+  } catch (error) {
+    self.postMessage({type:"error", output, error:String(error)});
+  } finally { busy = false; }
+};
+boot().catch(error => self.postMessage({type:"boot-error", error:String(error)}));
+`;
+function hubPythonPanel() {
+  const sample = 'print("Bonjour depuis NOVA !")\n\n# Calculer une moyenne\nnotes = [15, 18, 12, 16]\nmoyenne = sum(notes) / len(notes)\nprint("Moyenne :", moyenne)';
+  return hubPanel("PYTHON RUNNER","Écris du Python et exécute-le réellement dans un moteur CPython WebAssembly, directement sur ton appareil.",'<div class="hub-python-toolbar"><span>🐍 Python 3 · Pyodide</span><span id="hubPythonState">Moteur non chargé</span></div><label class="hub-label" for="hubPythonCode">Ton code Python</label><textarea id="hubPythonCode" class="hub-python-editor" spellcheck="false" autocapitalize="off" autocomplete="off">'+hubEscape(sample)+'</textarea><div class="hub-actions"><button class="hub-primary" id="hubPythonRun">▶ Exécuter le code</button><button class="hub-secondary" id="hubPythonClear">Effacer la sortie</button><button class="hub-secondary" id="hubPythonExample">Recharger l’exemple</button></div><label class="hub-label">Résultat</label><pre class="hub-python-output" id="hubPythonOutput" aria-live="polite">Le résultat apparaîtra ici.</pre><div class="hub-note">Le code s’exécute dans un Web Worker isolé dans ton navigateur : il n’est pas envoyé au serveur NOVA. Limite de 10 secondes par exécution. La bibliothèque standard Python est disponible. Pas d’installation de paquets ni d’accès réseau dans ce mode.</div>');
+}
+function hubPythonState(text) { const el=$("hubPythonState"); if(el) el.textContent=text; }
+function hubPythonOutput(text, append=false) {
+  const el=$("hubPythonOutput"); if(!el)return;
+  el.textContent=append ? (el.textContent==="Le résultat apparaîtra ici." ? "" : el.textContent)+text : text;
+}
+function hubPythonStop(message) {
+  if(hubPythonWorker) hubPythonWorker.terminate();
+  hubPythonWorker=null; hubPythonReady=false;
+  clearTimeout(hubPythonTimer); hubPythonTimer=null;
+  if(hubPythonPending){hubPythonPending.reject(new Error(message||"Exécution interrompue."));hubPythonPending=null;}
+}
+function hubPythonCreateWorker() {
+  const blob=new Blob([HUB_PYTHON_WORKER],{type:"text/javascript"});
+  const url=URL.createObjectURL(blob);
+  const worker=new Worker(url);
+  URL.revokeObjectURL(url);
+  hubPythonWorker=worker;
+  worker.onmessage=event=>{
+    const data=event.data||{};
+    if(data.type==="ready"){hubPythonReady=true;hubPythonState("Prêt · Python 3");if(hubPythonPending){clearTimeout(hubPythonTimer);hubPythonTimer=null;hubPythonPending.resolve();hubPythonPending=null;}return;}
+    if(data.type==="stdout"||data.type==="stderr"){hubPythonOutput(data.text+"\n",true);return;}
+    if(data.type==="done"){
+      clearTimeout(hubPythonTimer);hubPythonTimer=null;
+      const result=(data.output||"")+(data.value ? (data.output && !data.output.endsWith("\n") ? "\n" : "")+data.value : "");
+      hubPythonOutput(result || "Exécution terminée (aucune sortie).");
+      hubPythonState("Terminé");
+      if(hubPythonPending){hubPythonPending.resolve();hubPythonPending=null;}
+    }
+    if(data.type==="error"){
+      clearTimeout(hubPythonTimer);hubPythonTimer=null;
+      hubPythonOutput((data.output||"")+(data.error||"Erreur Python"));
+      hubPythonState("Erreur Python");
+      if(hubPythonPending){hubPythonPending.reject(new Error(data.error||"Erreur Python"));hubPythonPending=null;}
+    }
+    if(data.type==="boot-error"){
+      hubPythonState("Erreur de chargement");
+      hubPythonOutput(data.error||"Impossible de charger Python.");
+      if(hubPythonPending){hubPythonPending.reject(new Error(data.error||"Chargement impossible"));hubPythonPending=null;}
+    }
+  };
+  worker.onerror=event=>{
+    hubPythonState("Worker arrêté");
+    hubPythonOutput(event.message||"Erreur du moteur Python.");
+    if(hubPythonPending){hubPythonPending.reject(new Error(event.message||"Worker arrêté"));hubPythonPending=null;}
+  };
+  return worker;
+}
+async function hubPythonRun() {
+  const code=$("hubPythonCode")?.value||"";
+  if(!code.trim())return toast("Écris du code Python avant de lancer.");
+  if(code.length>12000)return toast("Le code est trop long (12 000 caractères maximum).");
+  const button=$("hubPythonRun");
+  if(button)button.disabled=true;
+  hubPythonOutput("Chargement de Python…");
+  hubPythonState("Chargement du moteur…");
+  try{
+    if(!hubPythonWorker)hubPythonCreateWorker();
+    if(!hubPythonReady){
+      await new Promise((resolve,reject)=>{
+        hubPythonPending={resolve,reject};
+        hubPythonTimer=setTimeout(()=>{hubPythonStop("Le chargement de Python dépasse le délai autorisé.");reject(new Error("Délai de chargement dépassé."));},45000);
+      });
+    }
+    hubPythonOutput("");
+    hubPythonState("Exécution…");
+    await new Promise((resolve,reject)=>{
+      hubPythonPending={resolve,reject};
+      hubPythonTimer=setTimeout(()=>{
+        hubPythonStop("Temps maximal de 10 secondes dépassé.");
+        hubPythonOutput("Temps maximal de 10 secondes dépassé. Le moteur a été arrêté.");
+        hubPythonState("Arrêté · délai dépassé");
+        reject(new Error("Temps maximal dépassé."));
+      },10000);
+      hubPythonWorker.postMessage({type:"run",code});
+    });
+  }catch(error){
+    if(!String(error.message).includes("Temps maximal"))toast("Python : "+error.message);
+  }finally{if(button)button.disabled=false;}
+}
 function hubOpenModule(name) {
   if (name === "agents") return hubAgents();
   if (name === "search") return hubPanel("DEEP SEARCH","Le moteur de recherche Web intégré n&apos;est pas encore connecté. Cette version ouvre une recherche Google réelle et NOVA peut ensuite analyser les liens ou extraits que tu lui donnes.",'<form id="hubSearchForm" class="hub-form"><label>Ta question de recherche</label><input id="hubSearchQuery" required maxlength="300" placeholder="Ex. Les dernières découvertes sur Mars"><button class="hub-primary">Rechercher sur Google ↗</button></form><div class="hub-note">Après la recherche, copie les liens ou les passages importants dans NOVA pour obtenir un rapport structuré avec comparaison des sources. NOVA ne prétendra pas avoir lu une page que tu ne lui as pas fournie.</div><button class="hub-secondary" data-launch-prompt="Aide-moi à préparer une recherche approfondie. Propose des mots-clés, des critères pour évaluer les sources et un plan de rapport.">Préparer ma recherche avec NOVA</button>');
   if (name === "studio") return hubPanel("NOVA STUDIO","Crée une image ou prépare les éléments d&apos;un projet vidéo, audio ou graphique.",'<div class="hub-form"><label>Décris ce que tu veux créer</label><textarea id="hubStudioPrompt" rows="3" maxlength="1800" placeholder="Ex. Un logo cosmique cyan pour NOVA AI…"></textarea><div class="hub-actions"><button class="hub-primary" data-studio-image="1">✧ Générer une image</button><button class="hub-secondary" data-studio-story="1">Créer un storyboard</button><button class="hub-secondary" data-studio-audio="1">Préparer un brief audio</button></div></div><div class="hub-note">La génération d&apos;image utilise le service déjà présent dans NOVA. La vidéo et la musique ne sont pas encore générées directement : NOVA peut préparer un storyboard ou un brief prêt à produire.</div>');
   if (name === "code") return hubPanel("NOVA CODE","Choisis une mission de programmation. NOVA ouvrira une conversation dédiée à ton besoin.",'<div class="hub-action-list"><button data-code-task="new">＋ Créer une application</button><button data-code-task="debug">⌁ Corriger un bug</button><button data-code-task="explain">▤ Expliquer du code</button><button data-code-task="test">✓ Écrire des tests</button><button data-code-task="review">⌕ Vérifier la sécurité et la qualité</button></div><label class="hub-label">Précise ton langage ou ton projet</label><input id="hubCodeContext" placeholder="Ex. JavaScript, Python, site NOVA…"><button class="hub-primary" data-code-custom="1">Lancer NOVA CODE →</button>');
+  if (name === "python") return hubPythonPanel();
   if (name === "memory") {
     const memories = hubRead(HUB_MEMORY_KEY, []);
     return hubPanel("NOVA MEMORY","Mémoire locale par défaut. Tu peux autoriser sa synchronisation cloud dans NOVA LAB → Paramètres.",'<form id="hubMemoryForm" class="hub-form"><label>Information à mémoriser</label><input id="hubMemoryInput" maxlength="240" required placeholder="Ex. Je préfère les explications courtes"><button class="hub-primary">＋ Ajouter à ma mémoire</button></form><label class="hub-label">Mes éléments (' + memories.length + ')</label><div class="hub-saved-list">' + (memories.length ? memories.map((m,i) => '<div><span>' + hubEscape(m) + '</span><button data-memory-delete="' + i + '" aria-label="Supprimer">×</button></div>').join("") : '<p class="hub-note">Aucune mémoire enregistrée. Ajoute une préférence ou un objectif.</p>') + '</div><label class="hub-check"><input id="hubMemoryUse" type="checkbox"' + (localStorage.getItem("nova_memory_enabled") === "false" ? "" : " checked") + '> Utiliser ces éléments dans mes prochaines demandes à NOVA</label><div class="hub-note">Les éléments ne quittent pas cet appareil tant que tu ne les inclus pas dans un message. Cette mémoire locale est distincte d&apos;une mémoire synchronisée sur tous les appareils.</div>');
@@ -891,7 +1011,7 @@ function hubCheckReminders() {
   } else toast(title);
 }
 $("novaHubButton").onclick = () => { hubHome(); $("novaHubDialog").showModal(); hubCheckReminders(); };
-$("novaHubDialog").addEventListener("close", () => { if (hubLiveActive) hubStopVoice(); });
+$("novaHubDialog").addEventListener("close", () => { if (hubLiveActive) hubStopVoice(); if (hubPythonWorker) { hubPythonStop("Exécution arrêtée à la fermeture de NOVA LAB."); } });
 document.addEventListener("visibilitychange", () => { if (document.hidden && hubLiveActive) hubStopVoice(); });
 setInterval(() => { if (!document.hidden) hubCheckReminders(); }, 30000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) hubCheckReminders(); });
@@ -900,6 +1020,9 @@ $("novaHubHome").onclick = hubHome;
 $("novaHubContent").addEventListener("click", event => {
   const button = event.target.closest("button"); if (!button) return;
   if (button.dataset.openModule) return hubOpenModule(button.dataset.openModule);
+  if (button.id === "hubPythonRun") return hubPythonRun();
+  if (button.id === "hubPythonClear") { hubPythonOutput("Sortie effacée."); return; }
+  if (button.id === "hubPythonExample") { $("hubPythonCode").value='print("Bonjour depuis NOVA !")\\n\\n# Calculer une moyenne\\nnotes = [15, 18, 12, 16]\\nmoyenne = sum(notes) / len(notes)\\nprint("Moyenne :", moyenne)'; hubPythonOutput("Le résultat apparaîtra ici."); return; }
   if (button.id === "hubOfflineRun") {
     const value = $("hubOfflineText").value, mode = $("hubOfflineTool").value;
     let result = "";
