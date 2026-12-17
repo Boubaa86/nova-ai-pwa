@@ -20,9 +20,13 @@ jobs:
         run: node --check server.js
       - name: Check browser module JavaScript
         run: node --input-type=module --check < public/app.js
+      - name: Check advanced browser module
+        run: node --input-type=module --check < public/ultimate.js
       - name: Verify required app files
         run: |
           test -s public/index.html
           test -s public/styles.css
+          test -s public/ultimate.css
+          test -s public/ultimate.js
           test -s public/firebase-config.js
           test -s public/sw.js
