@@ -69,7 +69,7 @@ function home() {
     '<div class="ultimate-grid">' + cards.map(c =>
       '<button class="ultimate-card" data-ultimate-panel="' + c[0] + '"><span class="ultimate-icon">' + c[1] + '</span><strong>' + c[2] + '</strong><span>' + c[3] + '</span><small>' + c[4] + '　↗</small></button>'
     ).join("") + '</div>' +
-    '<div class="ultimate-notice"><strong>À savoir</strong><span>La recherche Web générale complète nécessite une clé Tavily gratuite configurée sur Render. Sans cette clé, NOVA utilise une recherche encyclopédique Wikipédia. La voix en direct bidirectionnelle, l’analyse visuelle des images, la génération vidéo/audio et les connecteurs externes demandent des services spécialisés qui ne sont pas encore reliés.</span></div>';
+    '<div class="ultimate-notice"><strong>À savoir</strong><span>La recherche utilise Tavily si la clé est configurée. Sinon, NOVA tente DuckDuckGo gratuitement, puis Wikipédia si la recherche Web ne répond pas. La voix en direct bidirectionnelle, l’analyse visuelle des images, la génération vidéo/audio et les connecteurs externes demandent des services spécialisés qui ne sont pas encore reliés.</span></div>';
 }
 async function runSearch(query, deep) {
   const results = $("ultimateSearchResults");
@@ -85,8 +85,10 @@ async function runSearch(query, deep) {
     if (!response.ok) throw new Error(data.error || "Recherche impossible.");
     researchResults = data.results || [];
     status.textContent = data.mode === "web"
-      ? "Recherche Web · " + researchResults.length + " sources"
-      : "Recherche Wikipédia · " + researchResults.length + " résultats";
+      ? "Recherche Web Tavily · " + researchResults.length + " sources"
+      : data.mode === "web-free"
+        ? "Recherche Web gratuite DuckDuckGo · " + researchResults.length + " sources"
+        : "Recherche Wikipédia · " + researchResults.length + " résultats";
     if (data.notice) status.textContent += " — " + data.notice;
     if (data.answer) results.insertAdjacentHTML("beforeend", '<div class="ultimate-answer"><strong>Réponse synthétique</strong><p>' + esc(data.answer) + '</p></div>');
     results.insertAdjacentHTML("beforeend", researchResults.map((item, index) =>
@@ -234,8 +236,10 @@ async function openAgents() {
 function openHistory() {
   const conversations = readArray("nova_conversations");
   const active = typeof window.NOVA_getActiveConversation === "function" ? window.NOVA_getActiveConversation() : null;
+  const knownShares = readArray("nova_share_tokens_v1").filter(link => link.conversationId === active?.id);
+  const latestShare = knownShares[knownShares.length - 1];
   panel("Historique avancé","Gère tes discussions épinglées et archivées ou partage leur contenu.", 
-    '<div class="ultimate-current"><strong>Discussion ouverte</strong><p>' + esc(active?.title || "Aucune discussion sélectionnée") + '</p><div class="ultimate-actions"><button id="ultimateShareCurrent" class="ultimate-primary" ' + (active ? "" : "disabled") + '>Partager / créer un lien</button><button id="ultimateRevokeShare" class="ultimate-danger" ' + (active ? "" : "disabled") + '>Révoquer le dernier lien</button><button id="ultimatePinCurrent" class="ultimate-secondary" ' + (active ? "" : "disabled") + '>' + (active?.pinned ? "Désépingler" : "Épingler") + '</button><button id="ultimateArchiveCurrent" class="ultimate-secondary" ' + (active ? "" : "disabled") + '>' + (active?.archived ? "Restaurer" : "Archiver") + '</button></div><p class="ultimate-hint">Les liens sont accessibles à toute personne qui les possède, expirent après 90 jours et peuvent être révoqués. Ne partage pas de données confidentielles.</p></div><h4>Discussions archivées</h4>' +
+    '<div class="ultimate-current"><strong>Discussion ouverte</strong><p>' + esc(active?.title || "Aucune discussion sélectionnée") + '</p><div class="ultimate-actions"><button id="ultimateShareCurrent" class="ultimate-primary" ' + (active ? "" : "disabled") + '>Partager / créer un lien</button><button id="ultimateRevokeShare" class="ultimate-danger" ' + (active && latestShare ? "" : "disabled") + '>Révoquer le dernier lien</button><button id="ultimatePinCurrent" class="ultimate-secondary" ' + (active ? "" : "disabled") + '>' + (active?.pinned ? "Désépingler" : "Épingler") + '</button><button id="ultimateArchiveCurrent" class="ultimate-secondary" ' + (active ? "" : "disabled") + '>' + (active?.archived ? "Restaurer" : "Archiver") + '</button></div>' + (latestShare ? '<p class="ultimate-hint">Dernier lien : <a href="' + esc(latestShare.url) + '" target="_blank" rel="noopener noreferrer">Ouvrir la copie partagée ↗</a></p>' : '') + '<p class="ultimate-hint">Les liens sont accessibles à toute personne qui les possède, expirent après 90 jours et peuvent être révoqués. Ne partage pas de données confidentielles.</p></div><h4>Discussions archivées</h4>' +
     (conversations.filter(c=>c.archived).map(c=>'<div class="ultimate-agent-row"><div><strong>'+esc(c.title)+'</strong><small>'+((c.messages||[]).length)+' messages</small></div><button class="ultimate-secondary" data-restore-chat="'+esc(c.id)+'">Restaurer</button></div>').join("") || '<p class="ultimate-hint">Aucune discussion archivée.</p>'));
 }
 function openVoice() {

@@ -93,8 +93,8 @@ app.get("/api/health", (_req, res) => {
     conversationSyncConfigured: firebaseReady,
     imageGenerationConfigured: Boolean(process.env.NOVA_API_URL && process.env.NOVA_API_KEY),
     imageGenerationEndToEndTested: false,
-    webSearchConfigured: Boolean(process.env.TAVILY_API_KEY),
-    webSearchMode: process.env.TAVILY_API_KEY ? "tavily" : "wikipedia-fallback",
+    webSearchConfigured: true,
+    webSearchMode: process.env.TAVILY_API_KEY ? "tavily" : "duckduckgo-wikipedia-fallback",
     voiceConfigured: false,
     fileAnalysisConfigured: Boolean(process.env.NOVA_API_URL && process.env.NOVA_API_KEY),
     workspaceSyncConfigured: firebaseReady
