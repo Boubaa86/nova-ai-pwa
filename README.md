@@ -133,3 +133,8 @@ Pour activer la recherche Web au-delà de Wikipédia :
 ### Capacités qui nécessitent encore un fournisseur spécialisé
 
 La génération d'images existante passe par Cloudflare Workers AI, mais elle n'a pas été validée de bout en bout dans cette évolution. La génération vidéo et audio, la vision/analyse des images, les conversations vocales temps réel, l'exécution Python sécurisée, les connecteurs d'applications tiers et les notifications push de fond ne sont pas activés par le seul ajout de l'interface : chacun nécessite un modèle, une API, des autorisations ou une infrastructure dédiée. NOVA ne doit pas afficher ces fonctions comme opérationnelles tant qu'elles n'ont pas été connectées et testées.
+
+
+## Partage de conversations par lien
+
+Depuis NOVA ULTIMATE → Historique avancé, le propriétaire peut créer un lien de lecture seule. Toute personne qui possède le lien peut consulter une copie de la conversation pendant 90 jours. Le propriétaire peut révoquer le dernier lien créé depuis le même écran. Les liens ne sont pas indexables volontairement ; ne partage pas d'informations privées ou sensibles.

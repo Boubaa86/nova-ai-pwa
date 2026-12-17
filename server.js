@@ -93,8 +93,8 @@ app.get("/api/health", (_req, res) => {
     conversationSyncConfigured: firebaseReady,
     imageGenerationConfigured: Boolean(process.env.NOVA_API_URL && process.env.NOVA_API_KEY),
     imageGenerationEndToEndTested: false,
-    webSearchConfigured: Boolean(process.env.TAVILY_API_KEY),
-    webSearchMode: process.env.TAVILY_API_KEY ? "tavily" : "wikipedia-fallback",
+    webSearchConfigured: true,
+    webSearchMode: process.env.TAVILY_API_KEY ? "tavily" : "duckduckgo-wikipedia-fallback",
     voiceConfigured: false,
     fileAnalysisConfigured: Boolean(process.env.NOVA_API_URL && process.env.NOVA_API_KEY),
     workspaceSyncConfigured: firebaseReady
@@ -261,7 +261,38 @@ app.delete("/api/conversations/:id", requireFirebaseUser, async (req, res) => {
   }
 });
 
-// Recherche intégrée : Tavily si une clé est configurée, sinon recherche encyclopédique Wikipédia.
+// Recherche Web gratuite de secours, utilisée si Tavily n'est pas configuré.
+function decodeSearchHtml(value) {
+  return String(value || "").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;/g,"'")
+    .replace(/&lt;/g,"<").replace(/&gt;/g,">")
+    .replace(/&#x([0-9a-f]+);/gi,(_m,n)=>String.fromCodePoint(parseInt(n,16)))
+    .replace(/&#(\d+);/g,(_m,n)=>String.fromCodePoint(Number(n)));
+}
+function stripSearchHtml(value) { return decodeSearchHtml(String(value || "").replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim()); }
+async function searchDuckDuckGo(query, limit=8) {
+  const response=await fetch("https://html.duckduckgo.com/html/?q="+encodeURIComponent(query),{
+    headers:{"User-Agent":"Mozilla/5.0 (compatible; NOVA-AI/1.0)"},signal:AbortSignal.timeout(12000)
+  });
+  if(!response.ok)throw new Error("Recherche Web indisponible ("+response.status+").");
+  const html=await response.text();
+  const anchors=[...html.matchAll(/<a\b[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
+  const results=[];
+  for(const match of anchors){
+    try{
+      let href=decodeSearchHtml(match[1]);if(href.startsWith("//"))href="https:"+href;
+      let target=new URL(href);
+      if(target.hostname.endsWith("duckduckgo.com")&&target.searchParams.has("uddg"))target=new URL(target.searchParams.get("uddg"));
+      if(!["http:","https:"].includes(target.protocol)||/duckduckgo\.com$/i.test(target.hostname))continue;
+      const offset=(match.index||0)+match[0].length,tail=html.slice(offset,offset+1800);
+      const snippet=tail.match(/<(?:a|div|td)[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div|td)>/i);
+      results.push({title:stripSearchHtml(match[2]).slice(0,240),url:target.toString(),snippet:stripSearchHtml(snippet?.[1]||"").slice(0,1000)});
+      if(results.length>=limit)break;
+    }catch{}
+  }
+  return results;
+}
+
+// Recherche intégrée : Tavily si configuré, DuckDuckGo gratuit en secours, puis Wikipédia.
 app.post("/api/search", requireFirebaseUser, async (req, res) => {
   const query = typeof req.body.query === "string" ? req.body.query.trim().slice(0, 400) : "";
   const deep = Boolean(req.body.deep);
@@ -294,6 +325,19 @@ app.post("/api/search", requireFirebaseUser, async (req, res) => {
         }))
       });
     }
+    try {
+      const queries = deep ? [query, query + " sources officielles", query + " études"] : [query];
+      const pages = await Promise.all(queries.map(q => searchDuckDuckGo(q, deep ? 5 : 8).catch(() => [])));
+      const unique = new Map();
+      pages.forEach(page => page.forEach(item => { if (!unique.has(item.url)) unique.set(item.url,item); }));
+      const webResults = [...unique.values()].slice(0, deep ? 12 : 8);
+      if (webResults.length) {
+        return res.set("Cache-Control","no-store").json({
+          mode:"web-free", answer:"", results:webResults,
+          notice:"Recherche Web gratuite DuckDuckGo. Les extraits sont des aperçus : ouvre les pages originales pour vérifier."
+        });
+      }
+    } catch (searchError) { console.warn("NOVA free web search fallback:",searchError.message); }
     const url = new URL("https://en.wikipedia.org/w/api.php");
     url.search = new URLSearchParams({
       action: "query", list: "search", srsearch: query, format: "json",
@@ -347,6 +391,53 @@ app.put("/api/workspace", requireFirebaseUser, async (req, res) => {
     console.error("Workspace write error:", error.message);
     res.status(503).json({ error: "Impossible de sauvegarder l'espace de travail." });
   }
+});
+
+
+// Liens de partage en lecture seule. La personne qui possède le lien peut consulter la copie.
+app.post("/api/share", requireFirebaseUser, async (req,res) => {
+  const id=String(req.body?.id||"");
+  if(!/^[a-zA-Z0-9_-]{1,80}$/.test(id))return res.status(400).json({error:"Identifiant de discussion invalide."});
+  try{
+    const source=await db().collection("nova_conversations").doc(req.user.uid+"_"+id).get();
+    if(!source.exists||source.data().uid!==req.user.uid)return res.status(404).json({error:"Discussion introuvable."});
+    const data=source.data(),safeMessages=[];let total=0;
+    for(const item of (Array.isArray(data.messages)?data.messages:[]).slice(-160).reverse()){
+      if(!item||!["user","assistant"].includes(item.role)||typeof item.text!=="string")continue;
+      const text=item.text.slice(0,6000);if(total+text.length>500000)continue;
+      safeMessages.push({role:item.role,text});total+=text.length;
+    }
+    safeMessages.reverse();
+    const token=crypto.randomBytes(18).toString("base64url");
+    await db().collection("nova_shared_conversations").doc(token).create({
+      uid:req.user.uid,conversationId:id,title:String(data.title||"Discussion NOVA").slice(0,80),
+      messages:safeMessages,createdAt:admin.firestore.FieldValue.serverTimestamp(),
+      expiresAt:new Date(Date.now()+90*24*60*60*1000)
+    });
+    res.status(201).json({token,url:"/share/"+token,expiresInDays:90});
+  }catch(error){console.error("Conversation share create error:",error.message);res.status(503).json({error:"Impossible de créer le lien de partage."});}
+});
+app.get("/api/share/:token", async (req,res) => {
+  const token=String(req.params.token||"");
+  if(!/^[A-Za-z0-9_-]{20,40}$/.test(token))return res.status(404).json({error:"Lien de partage invalide."});
+  try{
+    const doc=await db().collection("nova_shared_conversations").doc(token).get();
+    if(!doc.exists)return res.status(404).json({error:"Ce lien de partage n'existe plus."});
+    const data=doc.data();
+    if(data.expiresAt?.toDate?.()&&data.expiresAt.toDate().getTime()<Date.now())return res.status(410).json({error:"Ce lien de partage a expiré."});
+    res.set("Cache-Control","no-store");res.set("X-Robots-Tag","noindex, nofollow");
+    res.json({title:String(data.title||"Discussion partagée"),messages:Array.isArray(data.messages)?data.messages:[],expiresAt:data.expiresAt?.toDate?.()?.toISOString?.()||null});
+  }catch(error){console.error("Conversation share read error:",error.message);res.status(503).json({error:"Le partage est momentanément indisponible."});}
+});
+app.delete("/api/share/:token", requireFirebaseUser, async (req,res) => {
+  const token=String(req.params.token||"");
+  if(!/^[A-Za-z0-9_-]{20,40}$/.test(token))return res.status(404).json({error:"Lien de partage invalide."});
+  try{
+    const ref=db().collection("nova_shared_conversations").doc(token),doc=await ref.get();
+    if(!doc.exists)return res.status(404).json({error:"Lien introuvable."});
+    if(doc.data().uid!==req.user.uid)return res.status(403).json({error:"Tu ne peux révoquer que tes propres liens."});
+    await ref.delete();res.json({revoked:true});
+  }catch(error){console.error("Conversation share revoke error:",error.message);res.status(503).json({error:"Impossible de révoquer ce lien."});}
 });
 
 app.post("/api/chat", requireFirebaseUser, async (req, res) => {
@@ -441,6 +532,7 @@ app.post("/v1/chat", async (req, res) => {
 });
 
 app.use(express.static(path.join(ROOT, "public"), { extensions: ["html"] }));
+app.get("/share/:token", (_req,res) => res.sendFile(path.join(ROOT,"public","share.html")));
 app.get("*", (_req, res) => res.sendFile(path.join(ROOT, "public", "index.html")));
 
 app.listen(PORT, () => console.log("NOVA AI listening on port " + PORT));
