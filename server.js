@@ -20,7 +20,7 @@ app.use(createProxyMiddleware({
 }));
 
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(express.json({ limit: "32kb" }));
+app.use(express.json({ limit: "5mb" }));
 
 let firebaseReady = false;
 try {
@@ -93,9 +93,11 @@ app.get("/api/health", (_req, res) => {
     conversationSyncConfigured: firebaseReady,
     imageGenerationConfigured: Boolean(process.env.NOVA_API_URL && process.env.NOVA_API_KEY),
     imageGenerationEndToEndTested: false,
-    webSearchConfigured: false,
+    webSearchConfigured: Boolean(process.env.TAVILY_API_KEY),
+    webSearchMode: process.env.TAVILY_API_KEY ? "tavily" : "wikipedia-fallback",
     voiceConfigured: false,
-    fileAnalysisConfigured: false
+    fileAnalysisConfigured: Boolean(process.env.NOVA_API_URL && process.env.NOVA_API_KEY),
+    workspaceSyncConfigured: firebaseReady
   });
 });
 
@@ -213,8 +215,8 @@ app.get("/api/conversations", requireFirebaseUser, async (req, res) => {
       .where("uid", "==", req.user.uid).limit(50).get();
     const conversations = snapshot.docs.map(doc => {
       const data = doc.data();
-      return { id: data.id, title: data.title, messages: data.messages || [], updatedAt: data.updatedAt?.toDate?.()?.toISOString?.() || null };
-    }).sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+      return { id: data.id, title: data.title, messages: data.messages || [], pinned: Boolean(data.pinned), archived: Boolean(data.archived), updatedAt: data.updatedAt?.toDate?.()?.toISOString?.() || null };
+    }).sort((a, b) => Number(b.pinned) - Number(a.pinned) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
     res.set("Cache-Control", "no-store");
     res.json({ conversations });
   } catch (error) {
@@ -239,7 +241,7 @@ app.put("/api/conversations/:id", requireFirebaseUser, async (req, res) => {
   }
   try {
     const ref = db().collection("nova_conversations").doc(req.user.uid + "_" + id);
-    await ref.set({ uid: req.user.uid, id, title, messages: cleanMessages, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+    await ref.set({ uid: req.user.uid, id, title, messages: cleanMessages, pinned: Boolean(body.pinned), archived: Boolean(body.archived), updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
     res.json({ saved: true, id });
   } catch (error) {
     console.error("Conversation sync write error:", error.message);
@@ -256,6 +258,94 @@ app.delete("/api/conversations/:id", requireFirebaseUser, async (req, res) => {
   } catch (error) {
     console.error("Conversation delete error:", error.message);
     res.status(503).json({ error: "Impossible de supprimer cette conversation." });
+  }
+});
+
+// Recherche intégrée : Tavily si une clé est configurée, sinon recherche encyclopédique Wikipédia.
+app.post("/api/search", requireFirebaseUser, async (req, res) => {
+  const query = typeof req.body.query === "string" ? req.body.query.trim().slice(0, 400) : "";
+  const deep = Boolean(req.body.deep);
+  if (!query) return res.status(400).json({ error: "Écris une question de recherche." });
+  try {
+    if (process.env.TAVILY_API_KEY) {
+      const upstream = await fetch("https://api.tavily.com/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          api_key: process.env.TAVILY_API_KEY,
+          query,
+          search_depth: deep ? "advanced" : "basic",
+          include_answer: true,
+          include_raw_content: false,
+          max_results: deep ? 10 : 6
+        }),
+        signal: AbortSignal.timeout(20000)
+      });
+      const data = await upstream.json().catch(() => ({}));
+      if (!upstream.ok) throw new Error(data.detail || data.error || "Le moteur de recherche a refusé la demande.");
+      return res.set("Cache-Control", "no-store").json({
+        mode: "web",
+        answer: data.answer || "",
+        results: (data.results || []).map(item => ({
+          title: String(item.title || "").slice(0, 240),
+          url: String(item.url || ""),
+          snippet: String(item.content || "").slice(0, 1200),
+          score: Number(item.score || 0)
+        }))
+      });
+    }
+    const url = new URL("https://en.wikipedia.org/w/api.php");
+    url.search = new URLSearchParams({
+      action: "query", list: "search", srsearch: query, format: "json",
+      origin: "*", srlimit: deep ? "10" : "6"
+    }).toString();
+    const upstream = await fetch(url, {
+      headers: { "User-Agent": "NOVA-AI/1.0 (integrated-search)" },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!upstream.ok) throw new Error("La recherche encyclopédique est momentanément indisponible.");
+    const data = await upstream.json();
+    const results = (data.query?.search || []).map(item => ({
+      title: String(item.title || ""),
+      url: "https://en.wikipedia.org/?curid=" + encodeURIComponent(item.pageid),
+      snippet: String(item.snippet || "").replace(/<[^>]*>/g, " ").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    }));
+    res.set("Cache-Control", "no-store").json({
+      mode: "encyclopedia",
+      answer: "",
+      results,
+      notice: "Recherche encyclopédique Wikipédia. Pour une recherche Web générale, configure TAVILY_API_KEY dans les variables secrètes Render."
+    });
+  } catch (error) {
+    console.error("NOVA search error:", error.message);
+    res.status(503).json({ error: error.message || "Recherche indisponible." });
+  }
+});
+
+// Données de travail synchronisées par compte (assistants personnalisés, options de l'espace).
+app.get("/api/workspace", requireFirebaseUser, async (req, res) => {
+  try {
+    const doc = await db().collection("nova_workspaces").doc(req.user.uid).get();
+    res.set("Cache-Control", "no-store").json({ workspace: doc.exists ? (doc.data().workspace || {}) : {} });
+  } catch (error) {
+    console.error("Workspace read error:", error.message);
+    res.status(503).json({ error: "Espace de travail indisponible." });
+  }
+});
+app.put("/api/workspace", requireFirebaseUser, async (req, res) => {
+  const workspace = req.body?.workspace;
+  if (!workspace || typeof workspace !== "object" || Array.isArray(workspace) || JSON.stringify(workspace).length > 150000) {
+    return res.status(400).json({ error: "Données de l'espace invalides ou trop volumineuses." });
+  }
+  try {
+    await db().collection("nova_workspaces").doc(req.user.uid).set({
+      workspace,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+    res.json({ saved: true });
+  } catch (error) {
+    console.error("Workspace write error:", error.message);
+    res.status(503).json({ error: "Impossible de sauvegarder l'espace de travail." });
   }
 });
 

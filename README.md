@@ -108,3 +108,28 @@ L'espace personnel utilise le compte Google de chaque utilisateur et crée un do
 4. Activer aussi le fournisseur **Email/Password** dans Firebase Authentication pour la connexion e-mail.
 
 Après une connexion Google, l'application reçoit un jeton d'accès Drive temporaire. À son expiration ou après rechargement, l'utilisateur doit reconnecter Google Drive. Les fichiers restent dans son compte Drive. La limite de 500 Mo est contrôlée par l'interface NOVA ; elle ne remplace pas le quota global Google Drive et doit être considérée comme une limite applicative.
+
+
+## NOVA ULTIMATE — outils avancés
+
+La version publiée ajoute un espace NOVA ULTIMATE séparé du NOVA LAB existant :
+
+- **Recherche intégrée** : résultats sourcés via Tavily lorsque `TAVILY_API_KEY` est configurée. Sans clé, recherche encyclopédique Wikipédia clairement indiquée (ce n'est pas une recherche complète du Web).
+- **Analyse de documents** : extraction dans le navigateur des PDF avec couche texte, DOCX, XLSX/XLS, CSV, JSON, TXT, Markdown et fichiers de code. Les documents scannés sans couche texte et les images ne sont pas analysés visuellement par le modèle actuel.
+- **Exécuteur JavaScript** : bac à sable iframe avec politique CSP restrictive. Il ne fournit pas Python, Node.js, paquets npm ni accès aux fichiers.
+- **Analyse CSV** : dimensions, valeurs remplies et statistiques descriptives simples calculées localement, avec possibilité d'envoyer un extrait à NOVA.
+- **Tableau blanc** : dessin tactile/souris et export PNG local.
+- **Assistants personnalisés** : création d'instructions et synchronisation Firebase/Firestore pour l'utilisateur connecté ; copie locale disponible hors connexion.
+- **Historique avancé** : épinglage, archivage/restauration et partage/copie des discussions.
+- **Mode vocal par étapes** : dictée via SpeechRecognition et lecture vocale navigateur. Ce n'est pas un flux audio bidirectionnel en temps réel.
+
+### Recherche Web complète
+
+Pour activer la recherche Web au-delà de Wikipédia :
+1. Obtenir une clé API Tavily (le fournisseur peut appliquer ses propres limites gratuites).
+2. Ajouter `TAVILY_API_KEY` dans les variables secrètes du service Render `nova-ai-platform`.
+3. Redéployer le service ; `GET /api/health` doit alors indiquer `webSearchConfigured: true` et `webSearchMode: "tavily"`.
+
+### Capacités qui nécessitent encore un fournisseur spécialisé
+
+La génération d'images existante passe par Cloudflare Workers AI, mais elle n'a pas été validée de bout en bout dans cette évolution. La génération vidéo et audio, la vision/analyse des images, les conversations vocales temps réel, l'exécution Python sécurisée, les connecteurs d'applications tiers et les notifications push de fond ne sont pas activés par le seul ajout de l'interface : chacun nécessite un modèle, une API, des autorisations ou une infrastructure dédiée. NOVA ne doit pas afficher ces fonctions comme opérationnelles tant qu'elles n'ont pas été connectées et testées.

@@ -8,6 +8,7 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/ultimate.css">
   <title>NOVA AI</title>
   <script src="/runtime-config.js"></script>
 </head>
@@ -17,7 +18,8 @@
       <div class="brand"><div class="brand-mark">✦</div><div><strong>NOVA</strong><small>AI ASSISTANT</small></div></div>
       <button class="new-chat" id="newChat">＋ Nouvelle discussion</button>
       <a class="project-site-link" href="/projet.html"><span>⌂</span><span><strong>Découvrir le projet</strong><small>Présentation de NOVA AI</small></span><b>↗</b></a>
-      <button class="nova-hub-button" id="novaHubButton"><span>✦</span><span><strong>NOVA LAB</strong><small>10 espaces + outils</small></span><b>↗</b></button>
+      <button class="nova-hub-button" id="novaHubButton"><span>✦</span><span><strong>NOVA LAB</strong><small>Espaces et outils</small></span><b>↗</b></button>
+      <button class="nova-hub-button ultimate-sidebar-button" id="novaUltimateButton"><span>✧</span><span><strong>NOVA ULTIMATE</strong><small>Recherche, fichiers, code…</small></span><b>↗</b></button>
       <button class="personal-space-button" id="personalSpaceButton"><span>▣</span> Mon espace personnel <small>500 Mo</small></button>
       <button class="api-access-button" id="apiAccessButton"><span class="api-button-icon">⌘</span><span><strong>Obtenir une clé API</strong><small>Accès développeur NOVA</small></span><span class="api-arrow">↗</span></button>
       <div class="side-label">CONVERSATIONS</div>
@@ -193,7 +195,18 @@
     </div>
   </dialog>
   <input id="novaHubFileInput" type="file" accept=".txt,.md,.csv,.json,.html,.xml,.js,.css,.py,.log,text/plain,application/json" hidden>
+  <dialog class="nova-hub-dialog ultimate-dialog" id="novaUltimateDialog">
+    <div class="nova-hub-shell ultimate-shell">
+      <header class="nova-hub-header">
+        <div><div class="eyebrow">NOVA AI · ADVANCED WORKSPACE</div><h2>✧ NOVA ULTIMATE</h2><p>Outils avancés pour rechercher, analyser, créer et organiser.</p></div>
+        <button class="dialog-close" id="novaUltimateClose" aria-label="Fermer">×</button>
+      </header>
+      <div class="nova-hub-content ultimate-content" id="novaUltimateContent"></div>
+      <footer class="nova-hub-footer"><span>Les fonctions locales restent sur cet appareil.</span><button type="button" id="novaUltimateHome">← Tous les outils</button></footer>
+    </div>
+  </dialog>
   <div class="toast" id="toast" role="status"></div>
   <script type="module" src="/app.js"></script>
+  <script type="module" src="/ultimate.js"></script>
 </body>
 </html>

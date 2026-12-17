@@ -30,7 +30,7 @@ function save() {
 }
 let cloudSyncQueue = Promise.resolve();
 function syncConversation(item) {
-  const snapshot = { title: item.title, messages: item.messages.slice(-200) };
+  const snapshot = { title: item.title, messages: item.messages.slice(-200), pinned: Boolean(item.pinned), archived: Boolean(item.archived) };
   cloudSyncQueue = cloudSyncQueue.catch(() => {}).then(async () => {
     const response = await fetch(apiUrl("/api/conversations/" + encodeURIComponent(item.id)), {
       method: "PUT", headers: await authHeaders(), body: JSON.stringify(snapshot)
@@ -46,7 +46,7 @@ async function loadCloudConversations() {
     if (!response.ok) throw new Error(data.error || "Synchronisation indisponible.");
     const merged = new Map((data.conversations || []).map(c => [c.id, c]));
     for (const local of conversations) if (local.messages?.length && !merged.has(local.id)) merged.set(local.id, local);
-    conversations = [...merged.values()].sort((a,b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))).slice(0,40);
+    conversations = [...merged.values()].sort((a,b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))).slice(0,40);
     localStorage.setItem("nova_conversations", JSON.stringify(conversations));
     renderMessages();
   } catch (error) { console.warn("NOVA cloud history:", error.message); }
@@ -67,25 +67,31 @@ function ensureConversation() {
 function renderHistory() {
   $("history").innerHTML = "";
   const query = ($("historySearch")?.value || "").trim().toLocaleLowerCase();
-  conversations.filter(c => !query || (c.title + " " + (c.messages || []).map(m => m.text).join(" ")).toLocaleLowerCase().includes(query)).forEach(c => {
-    const item = document.createElement("div"); item.className = "history-row";
-    const b = document.createElement("button"); b.className = "history-item" + (c.id === activeId ? " active" : ""); b.textContent = c.title;
-    b.onclick = () => { activeId = c.id; renderMessages(); $("sidebar").classList.remove("open"); };
-    const actions = document.createElement("div"); actions.className = "history-actions";
-    const rename = document.createElement("button"); rename.type = "button"; rename.title = "Renommer"; rename.setAttribute("aria-label","Renommer"); rename.textContent = "✎";
-    rename.onclick = event => { event.stopPropagation(); const title = window.prompt("Nouveau nom de la discussion :", c.title); if (title && title.trim()) { c.title = title.trim().slice(0,80); save(); renderHistory(); } };
-    const remove = document.createElement("button"); remove.type = "button"; remove.title = "Supprimer"; remove.setAttribute("aria-label","Supprimer"); remove.textContent = "×";
-    remove.onclick = async event => {
-      event.stopPropagation();
-      if (!window.confirm("Supprimer cette conversation ?")) return;
-      conversations = conversations.filter(x => x.id !== c.id);
-      if (activeId === c.id) activeId = conversations[0]?.id || null;
-      localStorage.setItem("nova_conversations", JSON.stringify(conversations));
-      if (currentUser) { try { await fetch(apiUrl("/api/conversations/" + encodeURIComponent(c.id)), { method:"DELETE", headers: await authHeaders() }); } catch (e) { console.warn(e); } }
-      renderMessages();
-    };
-    actions.append(rename,remove); item.append(b,actions); $("history").appendChild(item);
-  });
+  conversations.filter(c => !c.archived && (!query || (c.title + " " + (c.messages || []).map(m => m.text).join(" ")).toLocaleLowerCase().includes(query)))
+    .sort((a,b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
+    .forEach(c => {
+      const item = document.createElement("div"); item.className = "history-row";
+      const b = document.createElement("button"); b.className = "history-item" + (c.id === activeId ? " active" : ""); b.textContent = (c.pinned ? "★ " : "") + c.title;
+      b.onclick = () => { activeId = c.id; renderMessages(); $("sidebar").classList.remove("open"); };
+      const actions = document.createElement("div"); actions.className = "history-actions";
+      const pin = document.createElement("button"); pin.type = "button"; pin.title = c.pinned ? "Désépingler" : "Épingler"; pin.setAttribute("aria-label",pin.title); pin.textContent = c.pinned ? "★" : "☆";
+      pin.onclick = event => { event.stopPropagation(); c.pinned = !c.pinned; save(); if (currentUser) syncConversation(c); renderHistory(); };
+      const archive = document.createElement("button"); archive.type = "button"; archive.title = "Archiver"; archive.setAttribute("aria-label","Archiver"); archive.textContent = "▣";
+      archive.onclick = event => { event.stopPropagation(); c.archived = true; if (activeId === c.id) activeId = conversations.find(x => x.id !== c.id && !x.archived)?.id || null; localStorage.setItem("nova_conversations",JSON.stringify(conversations)); if (currentUser) syncConversation(c); renderMessages(); };
+      const rename = document.createElement("button"); rename.type = "button"; rename.title = "Renommer"; rename.setAttribute("aria-label","Renommer"); rename.textContent = "✎";
+      rename.onclick = event => { event.stopPropagation(); const title = window.prompt("Nouveau nom de la discussion :", c.title); if (title && title.trim()) { c.title = title.trim().slice(0,80); save(); renderHistory(); } };
+      const remove = document.createElement("button"); remove.type = "button"; remove.title = "Supprimer"; remove.setAttribute("aria-label","Supprimer"); remove.textContent = "×";
+      remove.onclick = async event => {
+        event.stopPropagation();
+        if (!window.confirm("Supprimer cette conversation ?")) return;
+        conversations = conversations.filter(x => x.id !== c.id);
+        if (activeId === c.id) activeId = conversations[0]?.id || null;
+        localStorage.setItem("nova_conversations", JSON.stringify(conversations));
+        if (currentUser) { try { await fetch(apiUrl("/api/conversations/" + encodeURIComponent(c.id)), { method:"DELETE", headers: await authHeaders() }); } catch (e) { console.warn(e); } }
+        renderMessages();
+      };
+      actions.append(pin,archive,rename,remove); item.append(b,actions); $("history").appendChild(item);
+    });
 }
 function addMessage(role, text, persist = true) {
   const row = document.createElement("div"); row.className = "message " + role;
@@ -825,13 +831,14 @@ function readSettings() {
 let novaSettings = readSettings();
 function applySettings() {
   document.documentElement.lang = novaSettings.language === "en" ? "en" : novaSettings.language === "es" ? "es" : "fr";
-  document.documentElement.dataset.theme = novaSettings.theme;
+  document.documentElement.dataset.theme = novaSettings.theme === "system" ? (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : novaSettings.theme;
   document.documentElement.dataset.accent = novaSettings.accent;
   document.documentElement.dataset.textSize = novaSettings.textSize;
   document.documentElement.dataset.reducedMotion = String(Boolean(novaSettings.reducedMotion));
   const welcome = $("welcome");
   if (welcome) welcome.classList.toggle("settings-hide-suggestions", !novaSettings.suggestions);
 }
+if (window.matchMedia) window.matchMedia("(prefers-color-scheme: light)").addEventListener?.("change", () => { if (novaSettings.theme === "system") applySettings(); });
 function saveSettings() {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(novaSettings));
   applySettings();
@@ -889,4 +896,19 @@ renderMessages();
 fetch(apiUrl("/api/health")).then(r => r.json()).then(data => {
   $("modelState").textContent = data.modelConfigured ? "NOVA AI · prête" : "NOVA AI · à relier";
 }).catch(() => $("modelState").textContent = "Serveur · indisponible");
+window.NOVA_sendMessage = sendMessage;
+window.NOVA_generateImage = generateImage;
+window.NOVA_getActiveConversation = activeConversation;
+window.NOVA_refreshHistory = renderHistory;
+window.NOVA_syncConversation = syncConversation;
+window.NOVA_updateConversation = (id, changes) => {
+  const item = conversations.find(c => c.id === id);
+  if (!item) return null;
+  Object.assign(item, changes || {});
+  localStorage.setItem("nova_conversations", JSON.stringify(conversations));
+  if (currentUser && item.messages?.length) syncConversation(item);
+  renderHistory();
+  return item;
+};
+window.NOVA_toast = toast;
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
