@@ -235,7 +235,7 @@ function openHistory() {
   const conversations = readArray("nova_conversations");
   const active = typeof window.NOVA_getActiveConversation === "function" ? window.NOVA_getActiveConversation() : null;
   panel("Historique avancé","Gère tes discussions épinglées et archivées ou partage leur contenu.", 
-    '<div class="ultimate-current"><strong>Discussion ouverte</strong><p>' + esc(active?.title || "Aucune discussion sélectionnée") + '</p><div class="ultimate-actions"><button id="ultimateShareCurrent" class="ultimate-primary" ' + (active ? "" : "disabled") + '>Partager / copier</button><button id="ultimatePinCurrent" class="ultimate-secondary" ' + (active ? "" : "disabled") + '>' + (active?.pinned ? "Désépingler" : "Épingler") + '</button><button id="ultimateArchiveCurrent" class="ultimate-secondary" ' + (active ? "" : "disabled") + '>' + (active?.archived ? "Restaurer" : "Archiver") + '</button></div></div><h4>Discussions archivées</h4>' +
+    '<div class="ultimate-current"><strong>Discussion ouverte</strong><p>' + esc(active?.title || "Aucune discussion sélectionnée") + '</p><div class="ultimate-actions"><button id="ultimateShareCurrent" class="ultimate-primary" ' + (active ? "" : "disabled") + '>Partager / créer un lien</button><button id="ultimateRevokeShare" class="ultimate-danger" ' + (active ? "" : "disabled") + '>Révoquer le dernier lien</button><button id="ultimatePinCurrent" class="ultimate-secondary" ' + (active ? "" : "disabled") + '>' + (active?.pinned ? "Désépingler" : "Épingler") + '</button><button id="ultimateArchiveCurrent" class="ultimate-secondary" ' + (active ? "" : "disabled") + '>' + (active?.archived ? "Restaurer" : "Archiver") + '</button></div><p class="ultimate-hint">Les liens sont accessibles à toute personne qui les possède, expirent après 90 jours et peuvent être révoqués. Ne partage pas de données confidentielles.</p></div><h4>Discussions archivées</h4>' +
     (conversations.filter(c=>c.archived).map(c=>'<div class="ultimate-agent-row"><div><strong>'+esc(c.title)+'</strong><small>'+((c.messages||[]).length)+' messages</small></div><button class="ultimate-secondary" data-restore-chat="'+esc(c.id)+'">Restaurer</button></div>').join("") || '<p class="ultimate-hint">Aucune discussion archivée.</p>'));
 }
 function openVoice() {
@@ -306,7 +306,32 @@ content.addEventListener("click",event=>{
   }
   if(button.id==="ultimateShareCurrent"){
     const item=typeof window.NOVA_getActiveConversation==="function"?window.NOVA_getActiveConversation():null;
-    if(item)return shareText((item.title||"Conversation NOVA")+"\n\n"+(item.messages||[]).map(m=>(m.role==="user"?"Moi":"NOVA")+": "+m.text).join("\n\n"));
+    if(!item)return;
+    try{
+      button.disabled=true;button.textContent="Création du lien…";
+      const response=await fetch("/api/share",{method:"POST",headers:await authHeaders(),body:JSON.stringify({id:item.id})});
+      const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Partage impossible.");
+      const links=readArray("nova_share_tokens_v1");links.push({conversationId:item.id,token:data.token,url:new URL(data.url,location.origin).href});
+      localStorage.setItem("nova_share_tokens_v1",JSON.stringify(links.slice(-50)));
+      const url=new URL(data.url,location.origin).href;
+      if(navigator.share){try{await navigator.share({title:item.title||"Discussion NOVA",url});}catch(error){if(error.name!=="AbortError")throw error;}}
+      else if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(url);
+      else window.prompt("Copie ce lien public :",url);
+      note("Lien de partage prêt. Il expire dans 90 jours.");openHistory();
+    }catch(error){note(error.message||"Impossible de créer le lien.");}
+    finally{button.disabled=false;button.textContent="Partager / créer un lien";}
+  }
+  if(button.id==="ultimateRevokeShare"){
+    const item=typeof window.NOVA_getActiveConversation==="function"?window.NOVA_getActiveConversation():null;if(!item)return;
+    const links=readArray("nova_share_tokens_v1").filter(link=>link.conversationId===item.id),latest=links[links.length-1];
+    if(!latest){note("Aucun lien enregistré sur cet appareil.");return;}
+    if(!confirm("Révoquer le dernier lien ? Les personnes qui le possèdent ne pourront plus ouvrir cette copie."))return;
+    try{
+      const response=await fetch("/api/share/"+encodeURIComponent(latest.token),{method:"DELETE",headers:await authHeaders()});
+      const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Révocation impossible.");
+      localStorage.setItem("nova_share_tokens_v1",JSON.stringify(readArray("nova_share_tokens_v1").filter(link=>link.token!==latest.token)));
+      note("Lien révoqué.");openHistory();
+    }catch(error){note(error.message||"Impossible de révoquer ce lien.");}
   }
   if(button.id==="ultimatePinCurrent"||button.id==="ultimateArchiveCurrent"){
     const item=typeof window.NOVA_getActiveConversation==="function"?window.NOVA_getActiveConversation():null;

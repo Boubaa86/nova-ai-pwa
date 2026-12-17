@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#07090f">
+<title>Discussion partagée · NOVA AI</title><link rel="stylesheet" href="/styles.css">
+<style>
+body{min-height:100vh;background:#07090f;color:#eef5ff;padding:22px}.share-shell{width:min(900px,100%);margin:0 auto}
+.share-head{padding:18px 0 24px;border-bottom:1px solid #263244;margin-bottom:24px}.share-brand{color:#62eaff;letter-spacing:3px;font-weight:800}
+.share-message{display:flex;gap:12px;margin:18px 0;align-items:flex-start}.share-avatar{flex:0 0 34px;width:34px;height:34px;border-radius:10px;background:#102b3b;display:grid;place-items:center;color:#62eaff}
+.share-bubble{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;background:#0e1520;border:1px solid #263244;border-radius:12px;padding:14px;max-width:calc(100% - 48px)}
+.share-foot{color:#8292a8;font-size:12px;line-height:1.6;margin-top:30px}.share-status{color:#a7bacd;line-height:1.5;margin:8px 0}a{color:#62eaff}
+</style></head><body><main class="share-shell"><header class="share-head"><div class="share-brand">✦ NOVA AI</div><h1 id="shareTitle">Discussion partagée</h1><p class="share-status" id="shareStatus">Chargement…</p></header>
+<section id="shareMessages" aria-live="polite"></section><p class="share-foot">Copie en lecture seule, accessible à toute personne qui possède le lien. Il expire après 90 jours ou lorsque son propriétaire le révoque. Ne partage pas d'informations privées ou sensibles.</p><p><a href="/">Ouvrir NOVA AI</a></p></main>
+<script>
+const token=location.pathname.split("/").filter(Boolean).pop(),root=document.getElementById("shareMessages"),status=document.getElementById("shareStatus");
+fetch("/api/share/"+encodeURIComponent(token),{cache:"no-store"}).then(async response=>{
+ const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Partage indisponible.");
+ document.getElementById("shareTitle").textContent=data.title||"Discussion partagée";
+ status.textContent=data.expiresAt?"Expire le "+new Date(data.expiresAt).toLocaleDateString("fr-FR"):"Lien de lecture seule";
+ root.textContent="";
+ (data.messages||[]).forEach(item=>{const row=document.createElement("article");row.className="share-message";const avatar=document.createElement("div");avatar.className="share-avatar";avatar.textContent=item.role==="user"?"U":"✦";const bubble=document.createElement("div");bubble.className="share-bubble";bubble.textContent=String(item.text||"");row.append(avatar,bubble);root.appendChild(row);});
+ if(!(data.messages||[]).length)root.textContent="Cette discussion est vide.";
+}).catch(error=>{status.textContent=error.message||"Ce partage n'est plus disponible.";});
+</script></body></html>
