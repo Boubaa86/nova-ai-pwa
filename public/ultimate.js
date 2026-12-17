@@ -1,7 +1,10 @@
+import { getApps, initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { firebaseConfig } from "./firebase-config.js";
 
 const $ = id => document.getElementById(id);
-const auth = getAuth();
+const firebaseApp = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
+const auth = getAuth(firebaseApp);
 const dialog = $("novaUltimateDialog");
 const content = $("novaUltimateContent");
 const FILE_LIMIT = 12 * 1024 * 1024;
@@ -245,13 +248,16 @@ function shareText(text) {
   else note("Le partage n'est pas disponible dans ce navigateur.");
 }
 function saveHistoryMeta(id, field, value) {
+  if (typeof window.NOVA_updateConversation === "function") {
+    window.NOVA_updateConversation(id, { [field]: value });
+    return;
+  }
   const items = readArray("nova_conversations");
   const item = items.find(c=>c.id===id);
   if (!item) return;
   item[field]=value;
   localStorage.setItem("nova_conversations",JSON.stringify(items));
   if (typeof window.NOVA_syncConversation === "function") window.NOVA_syncConversation(item);
-  if (typeof window.NOVA_refreshHistory === "function") window.NOVA_refreshHistory();
 }
 $("novaUltimateButton")?.addEventListener("click",()=>{home();dialog.showModal();});
 $("novaUltimateClose")?.addEventListener("click",()=>dialog.close());

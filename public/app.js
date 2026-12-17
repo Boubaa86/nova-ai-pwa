@@ -901,5 +901,14 @@ window.NOVA_generateImage = generateImage;
 window.NOVA_getActiveConversation = activeConversation;
 window.NOVA_refreshHistory = renderHistory;
 window.NOVA_syncConversation = syncConversation;
+window.NOVA_updateConversation = (id, changes) => {
+  const item = conversations.find(c => c.id === id);
+  if (!item) return null;
+  Object.assign(item, changes || {});
+  localStorage.setItem("nova_conversations", JSON.stringify(conversations));
+  if (currentUser && item.messages?.length) syncConversation(item);
+  renderHistory();
+  return item;
+};
 window.NOVA_toast = toast;
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
