@@ -845,8 +845,9 @@ function hubStartVoice() {
   recognition.onerror = event => {
     if (!hubLiveActive) return;
     if (["not-allowed", "service-not-allowed", "audio-capture"].includes(event.error)) {
-      hubLiveStatus(event.error === "not-allowed" ? "Autorise l'accès au micro dans ton navigateur." : "Micro indisponible : " + event.error);
+      const message = event.error === "not-allowed" ? "Autorise l'accès au micro dans ton navigateur." : "Micro indisponible : " + event.error;
       hubStopVoice();
+      hubLiveStatus(message);
       return;
     }
     if (event.error !== "no-speech" && event.error !== "aborted") hubLiveStatus("Micro : " + event.error);
@@ -859,8 +860,9 @@ function hubStartVoice() {
   hubLiveStatus("Connexion au micro…");
   try { recognition.start(); }
   catch (error) {
-    hubLiveStatus(error.message || "Impossible de démarrer le micro.");
+    const message = error.message || "Impossible de démarrer le micro.";
     hubStopVoice();
+    hubLiveStatus(message);
   }
 }
 function hubReadLastAnswer() {
@@ -889,6 +891,8 @@ function hubCheckReminders() {
   } else toast(title);
 }
 $("novaHubButton").onclick = () => { hubHome(); $("novaHubDialog").showModal(); hubCheckReminders(); };
+$("novaHubDialog").addEventListener("close", () => { if (hubLiveActive) hubStopVoice(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && hubLiveActive) hubStopVoice(); });
 setInterval(() => { if (!document.hidden) hubCheckReminders(); }, 30000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) hubCheckReminders(); });
 $("novaHubClose").onclick = () => $("novaHubDialog").close();
