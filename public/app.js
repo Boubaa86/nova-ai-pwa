@@ -686,11 +686,13 @@ let busy = false;
 let output = "";
 async function boot() {
   pyodide = await loadPyodide({
-    stdout: text => { output += text + "\\n"; self.postMessage({type:"stdout", text}); },
-    stderr: text => { output += text + "\\n"; self.postMessage({type:"stderr", text}); }
+    stdout: text => { output += text + "\n"; self.postMessage({type:"stdout", text}); },
+    stderr: text => { output += text + "\n"; self.postMessage({type:"stderr", text}); }
   });
-  const originalFetch = self.fetch.bind(self);
   self.fetch = () => Promise.reject(new Error("Accès réseau désactivé dans l'exécuteur Python."));
+  self.WebSocket = undefined;
+  self.EventSource = undefined;
+  self.importScripts = () => { throw new Error("Chargement de scripts externes désactivé."); };
   self.postMessage({type:"ready"});
 }
 self.onmessage = async event => {
@@ -709,7 +711,7 @@ self.onmessage = async event => {
 boot().catch(error => self.postMessage({type:"boot-error", error:String(error)}));
 `;
 function hubPythonPanel() {
-  const sample = 'print("Bonjour depuis NOVA !")\\n\\n# Calculer une moyenne\\nnotes = [15, 18, 12, 16]\\nmoyenne = sum(notes) / len(notes)\\nprint("Moyenne :", moyenne)';
+  const sample = 'print("Bonjour depuis NOVA !")\n\n# Calculer une moyenne\nnotes = [15, 18, 12, 16]\nmoyenne = sum(notes) / len(notes)\nprint("Moyenne :", moyenne)';
   return hubPanel("PYTHON RUNNER","Écris du Python et exécute-le réellement dans un moteur CPython WebAssembly, directement sur ton appareil.",'<div class="hub-python-toolbar"><span>🐍 Python 3 · Pyodide</span><span id="hubPythonState">Moteur non chargé</span></div><label class="hub-label" for="hubPythonCode">Ton code Python</label><textarea id="hubPythonCode" class="hub-python-editor" spellcheck="false" autocapitalize="off" autocomplete="off">'+hubEscape(sample)+'</textarea><div class="hub-actions"><button class="hub-primary" id="hubPythonRun">▶ Exécuter le code</button><button class="hub-secondary" id="hubPythonClear">Effacer la sortie</button><button class="hub-secondary" id="hubPythonExample">Recharger l’exemple</button></div><label class="hub-label">Résultat</label><pre class="hub-python-output" id="hubPythonOutput" aria-live="polite">Le résultat apparaîtra ici.</pre><div class="hub-note">Le code s’exécute dans un Web Worker isolé dans ton navigateur : il n’est pas envoyé au serveur NOVA. Limite de 10 secondes par exécution. La bibliothèque standard Python est disponible. Pas d’installation de paquets ni d’accès réseau dans ce mode.</div>');
 }
 function hubPythonState(text) { const el=$("hubPythonState"); if(el) el.textContent=text; }
@@ -731,11 +733,11 @@ function hubPythonCreateWorker() {
   hubPythonWorker=worker;
   worker.onmessage=event=>{
     const data=event.data||{};
-    if(data.type==="ready"){hubPythonReady=true;hubPythonState("Prêt · Python 3");return;}
-    if(data.type==="stdout"||data.type==="stderr"){hubPythonOutput(data.text+"\\n",true);return;}
+    if(data.type==="ready"){hubPythonReady=true;hubPythonState("Prêt · Python 3");if(hubPythonPending){clearTimeout(hubPythonTimer);hubPythonTimer=null;hubPythonPending.resolve();hubPythonPending=null;}return;}
+    if(data.type==="stdout"||data.type==="stderr"){hubPythonOutput(data.text+"\n",true);return;}
     if(data.type==="done"){
       clearTimeout(hubPythonTimer);hubPythonTimer=null;
-      const result=(data.output||"")+(data.value ? (data.output && !data.output.endsWith("\\n") ? "\\n" : "")+data.value : "");
+      const result=(data.output||"")+(data.value ? (data.output && !data.output.endsWith("\n") ? "\n" : "")+data.value : "");
       hubPythonOutput(result || "Exécution terminée (aucune sortie).");
       hubPythonState("Terminé");
       if(hubPythonPending){hubPythonPending.resolve();hubPythonPending=null;}
