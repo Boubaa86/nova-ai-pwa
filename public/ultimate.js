@@ -262,7 +262,7 @@ function saveHistoryMeta(id, field, value) {
 $("novaUltimateButton")?.addEventListener("click",()=>{home();dialog.showModal();});
 $("novaUltimateClose")?.addEventListener("click",()=>dialog.close());
 $("novaUltimateHome")?.addEventListener("click",home);
-content.addEventListener("click",event=>{
+content.addEventListener("click",async event=>{
   const button=event.target.closest("button"); if(!button)return;
   if(button.hasAttribute("data-ultimate-home"))return home();
   if(button.dataset.ultimatePanel){
