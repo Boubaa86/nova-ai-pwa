@@ -96,7 +96,7 @@ app.get("/api/health", (_req, res) => {
     webSearchConfigured: Boolean(process.env.TAVILY_API_KEY),
     webSearchMode: process.env.TAVILY_API_KEY ? "tavily" : "wikipedia-fallback",
     voiceConfigured: false,
-    fileAnalysisConfigured: true,
+    fileAnalysisConfigured: Boolean(process.env.NOVA_API_URL && process.env.NOVA_API_KEY),
     workspaceSyncConfigured: firebaseReady
   });
 });

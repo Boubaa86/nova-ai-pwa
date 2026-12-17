@@ -55,7 +55,7 @@ function home() {
   const cards = [
     ["research","⌕","Recherche Web","Chercher des sources et préparer un rapport.","Recherche + sources"],
     ["files","▤","Analyse de documents","Importer PDF, Word, Excel, CSV, code et texte.","PDF · DOCX · XLSX"],
-    ["code","</>","Exécuter du JavaScript","Tester du code dans un espace isolé.","Bac à sable"],
+    ["code","〈/〉","Exécuter du JavaScript","Tester du code dans un espace isolé.","Bac à sable"],
     ["data","▥","Analyse de données","Statistiques, aperçu CSV et export des résultats.","Tableaux + stats"],
     ["whiteboard","✎","Tableau blanc","Dessiner, annoter et exporter une image.","Canvas"],
     ["agents","✦","Mes assistants IA","Créer et utiliser tes propres assistants spécialisés.","Assistants personnalisés"],
@@ -125,7 +125,7 @@ function dataReport(rows) {
     let summary = values.length + " valeurs remplies";
     if (nums.length >= Math.max(2, Math.ceil(values.length * 0.7))) {
       const sum = nums.reduce((a,b) => a+b,0);
-      summary += " · min " + Math.min(...nums) + " · max " + Math.max(...nums) + " · moyenne " + (sum/nums.length).toFixed(2);
+      summary += " · min " + nums.reduce((a,b)=>Math.min(a,b),Infinity) + " · max " + nums.reduce((a,b)=>Math.max(a,b),-Infinity) + " · moyenne " + (sum/nums.length).toFixed(2);
     }
     return {name,summary};
   });
