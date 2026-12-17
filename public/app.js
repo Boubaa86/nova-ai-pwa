@@ -525,8 +525,17 @@ onAuthStateChanged(auth, async user => {
   $("signButton").textContent = user ? "Déconnexion" : "Se connecter";
   $("userLabel").textContent = user ? (user.displayName || user.email || "Connecté") : "Non connecté";
   $("avatar").textContent = user ? (user.displayName || "N").slice(0,1).toUpperCase() : "N";
-  if (user) { $("authDialog").close(); await loadCloudConversations(); if (pendingApiPanel) { pendingApiPanel = false; openApiPanel(); } if (pendingHubPrompt) { const nextPrompt = pendingHubPrompt; pendingHubPrompt = ""; sendMessage(nextPrompt); } }
-  else { conversations = JSON.parse(localStorage.getItem("nova_conversations") || "[]"); activeId = null; renderMessages(); }
+  if (user) {
+    $("authDialog").close();
+    if (hubCloudSyncEnabled()) await hubLoadCloudWorkspace();
+    await loadCloudConversations();
+    if (pendingApiPanel) { pendingApiPanel = false; openApiPanel(); }
+    if (pendingHubPrompt) { const nextPrompt = pendingHubPrompt; pendingHubPrompt = ""; sendMessage(nextPrompt); }
+  } else {
+    hubWorkspaceReady = false;
+    conversations = JSON.parse(localStorage.getItem("nova_conversations") || "[]");
+    activeId = null; renderMessages();
+  }
 });
 
 // NOVA LAB — functional workspace
@@ -545,11 +554,79 @@ let hubFileName = "";
 const HUB_MEMORY_KEY = "nova_memory_v1";
 const HUB_PROJECTS_KEY = "nova_projects_v1";
 const HUB_TASKS_KEY = "nova_tasks_v1";
+const HUB_CLOUD_SYNC_KEY = "nova_cloud_workspace_sync_v1";
+let hubWorkspaceReady = false;
+let hubWorkspaceSyncTimer = null;
+let hubWorkspaceQueue = Promise.resolve();
 function hubRead(key, fallback) {
   try { const value = JSON.parse(localStorage.getItem(key) || "null"); return Array.isArray(value) ? value : fallback; }
   catch { return fallback; }
 }
-function hubWrite(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
+function hubCloudSyncEnabled() { return localStorage.getItem(HUB_CLOUD_SYNC_KEY) === "true"; }
+function mergeHubItems(remote, local, limit) {
+  const values = [], seen = new Set();
+  for (const item of [...(Array.isArray(remote) ? remote : []), ...(Array.isArray(local) ? local : [])]) {
+    const key = typeof item === "string" ? item : JSON.stringify(item);
+    if (!key || seen.has(key)) continue;
+    seen.add(key); values.push(item);
+  }
+  return values.slice(-limit);
+}
+async function hubLoadCloudWorkspace() {
+  if (!currentUser || !hubCloudSyncEnabled()) return;
+  hubWorkspaceReady = false;
+  try {
+    const response = await fetch(apiUrl("/api/workspace"), { headers: await authHeaders() });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Synchronisation cloud indisponible.");
+    const remote = data.workspace || {};
+    const merged = {
+      memory: mergeHubItems(remote.hubMemory, hubRead(HUB_MEMORY_KEY, []), 50),
+      projects: mergeHubItems(remote.hubProjects, hubRead(HUB_PROJECTS_KEY, []), 50),
+      tasks: mergeHubItems(remote.hubTasks, hubRead(HUB_TASKS_KEY, []), 100)
+    };
+    localStorage.setItem(HUB_MEMORY_KEY, JSON.stringify(merged.memory));
+    localStorage.setItem(HUB_PROJECTS_KEY, JSON.stringify(merged.projects));
+    localStorage.setItem(HUB_TASKS_KEY, JSON.stringify(merged.tasks));
+    hubWorkspaceReady = true;
+    await hubSyncCloudWorkspace();
+  } catch (error) {
+    hubWorkspaceReady = false;
+    console.warn("NOVA cloud workspace:", error.message);
+    toast("Synchronisation de l'espace NOVA indisponible. Tes données locales sont conservées.");
+  }
+}
+function hubScheduleCloudSync() {
+  if (!currentUser || !hubCloudSyncEnabled() || !hubWorkspaceReady) return;
+  clearTimeout(hubWorkspaceSyncTimer);
+  hubWorkspaceSyncTimer = setTimeout(hubSyncCloudWorkspace, 900);
+}
+async function hubSyncCloudWorkspace() {
+  if (!currentUser || !hubCloudSyncEnabled() || !hubWorkspaceReady) return;
+  hubWorkspaceQueue = hubWorkspaceQueue.catch(() => {}).then(async () => {
+    const latestResponse = await fetch(apiUrl("/api/workspace"), { headers: await authHeaders() });
+    const latest = await latestResponse.json().catch(() => ({}));
+    if (!latestResponse.ok) throw new Error(latest.error || "Lecture cloud impossible.");
+    const workspace = {
+      ...(latest.workspace || {}),
+      hubMemory: hubRead(HUB_MEMORY_KEY, []).slice(-50),
+      hubProjects: hubRead(HUB_PROJECTS_KEY, []).slice(-50),
+      hubTasks: hubRead(HUB_TASKS_KEY, []).slice(-100)
+    };
+    const response = await fetch(apiUrl("/api/workspace"), {
+      method: "PUT", headers: await authHeaders(), body: JSON.stringify({ workspace })
+    });
+    if (!response.ok) throw new Error("Écriture cloud refusée (" + response.status + ").");
+  }).catch(error => {
+    console.warn("NOVA cloud workspace save:", error.message);
+    toast("Échec de synchronisation : les données restent sur cet appareil.");
+  });
+  return hubWorkspaceQueue;
+}
+function hubWrite(key, value) {
+  localStorage.setItem(key, JSON.stringify(value));
+  hubScheduleCloudSync();
+}
 function hubEscape(value) {
   return String(value == null ? "" : value).replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[ch]));
 }
@@ -601,7 +678,7 @@ function hubOpenModule(name) {
   if (name === "code") return hubPanel("NOVA CODE","Choisis une mission de programmation. NOVA ouvrira une conversation dédiée à ton besoin.",'<div class="hub-action-list"><button data-code-task="new">＋ Créer une application</button><button data-code-task="debug">⌁ Corriger un bug</button><button data-code-task="explain">▤ Expliquer du code</button><button data-code-task="test">✓ Écrire des tests</button><button data-code-task="review">⌕ Vérifier la sécurité et la qualité</button></div><label class="hub-label">Précise ton langage ou ton projet</label><input id="hubCodeContext" placeholder="Ex. JavaScript, Python, site NOVA…"><button class="hub-primary" data-code-custom="1">Lancer NOVA CODE →</button>');
   if (name === "memory") {
     const memories = hubRead(HUB_MEMORY_KEY, []);
-    return hubPanel("NOVA MEMORY","Cette mémoire est enregistrée localement dans ce navigateur. Tu peux modifier ou supprimer chaque élément.",'<form id="hubMemoryForm" class="hub-form"><label>Information à mémoriser</label><input id="hubMemoryInput" maxlength="240" required placeholder="Ex. Je préfère les explications courtes"><button class="hub-primary">＋ Ajouter à ma mémoire</button></form><label class="hub-label">Mes éléments (' + memories.length + ')</label><div class="hub-saved-list">' + (memories.length ? memories.map((m,i) => '<div><span>' + hubEscape(m) + '</span><button data-memory-delete="' + i + '" aria-label="Supprimer">×</button></div>').join("") : '<p class="hub-note">Aucune mémoire enregistrée. Ajoute une préférence ou un objectif.</p>') + '</div><label class="hub-check"><input id="hubMemoryUse" type="checkbox"' + (localStorage.getItem("nova_memory_enabled") === "false" ? "" : " checked") + '> Utiliser ces éléments dans mes prochaines demandes à NOVA</label><div class="hub-note">Les éléments ne quittent pas cet appareil tant que tu ne les inclus pas dans un message. Cette mémoire locale est distincte d&apos;une mémoire synchronisée sur tous les appareils.</div>');
+    return hubPanel("NOVA MEMORY","Mémoire locale par défaut. Tu peux autoriser sa synchronisation cloud dans NOVA LAB → Paramètres.",'<form id="hubMemoryForm" class="hub-form"><label>Information à mémoriser</label><input id="hubMemoryInput" maxlength="240" required placeholder="Ex. Je préfère les explications courtes"><button class="hub-primary">＋ Ajouter à ma mémoire</button></form><label class="hub-label">Mes éléments (' + memories.length + ')</label><div class="hub-saved-list">' + (memories.length ? memories.map((m,i) => '<div><span>' + hubEscape(m) + '</span><button data-memory-delete="' + i + '" aria-label="Supprimer">×</button></div>').join("") : '<p class="hub-note">Aucune mémoire enregistrée. Ajoute une préférence ou un objectif.</p>') + '</div><label class="hub-check"><input id="hubMemoryUse" type="checkbox"' + (localStorage.getItem("nova_memory_enabled") === "false" ? "" : " checked") + '> Utiliser ces éléments dans mes prochaines demandes à NOVA</label><div class="hub-note">Les éléments ne quittent pas cet appareil tant que tu ne les inclus pas dans un message. Cette mémoire locale est distincte d&apos;une mémoire synchronisée sur tous les appareils.</div>');
   }
   if (name === "live") return hubPanel("NOVA LIVE","Utilise la reconnaissance vocale et la lecture vocale de ton navigateur. La disponibilité dépend de ton appareil et de ton navigateur.",'<div class="hub-voice-card"><div class="hub-voice-orb">♫</div><strong id="hubVoiceStatus">Prêt à écouter</strong><p>Appuie sur le micro, parle, puis relis et envoie ton message à NOVA.</p><button class="hub-primary" id="hubVoiceStart">🎙 Démarrer la dictée</button><button class="hub-secondary" id="hubVoiceRead">▶ Lire la dernière réponse de NOVA</button><button class="hub-secondary" id="hubVoiceStop">■ Arrêter la lecture</button></div><div class="hub-note">La voix utilise les fonctions intégrées du navigateur. Aucun appel vocal en direct bidirectionnel n&apos;est encore connecté au serveur.</div>');
   if (name === "files") return hubPanel("NOVA FILES","Importe un fichier texte, code, CSV ou JSON. Son contenu sera envoyé à NOVA uniquement lorsque tu appuieras sur Analyser.",'<div class="hub-file-drop"><strong id="hubFileName">Aucun fichier sélectionné</strong><p>Formats pris en charge : TXT, MD, CSV, JSON, HTML, JS, CSS, PY et LOG · 200 Ko max.</p><button class="hub-secondary" id="hubChooseFile">Choisir un fichier</button><button class="hub-primary" id="hubAnalyzeFile" disabled>Analyser avec NOVA →</button></div><div class="hub-note">Les PDF et images ne sont pas encore extraits automatiquement dans cette version.</div>');
@@ -640,12 +717,12 @@ function hubOpenModule(name) {
     const projects = hubRead(HUB_PROJECTS_KEY, []);
     return hubPanel("NOVA PROJECTS","Crée un espace par projet. Les projets sont sauvegardés dans le navigateur de cet appareil.",'<form id="hubProjectForm" class="hub-form"><label>Nom du projet</label><input id="hubProjectName" required maxlength="70" placeholder="Ex. Mon jeu vidéo"><label>Objectif ou description</label><textarea id="hubProjectDesc" rows="2" maxlength="500" placeholder="Ce que tu veux construire…"></textarea><button class="hub-primary">＋ Créer le projet</button></form><div class="hub-saved-list">' + (projects.length ? projects.map((p,i) => '<div class="hub-project-row"><span><b>' + hubEscape(p.name) + '</b><small>' + hubEscape(p.desc || "Aucune description") + '</small></span><button data-project-open="' + i + '">Ouvrir</button><button data-project-delete="' + i + '">×</button></div>').join("") : '<p class="hub-note">Aucun projet pour le moment. Crée ton premier espace ci-dessus.</p>') + '</div>');
   }
-  if (name === "settings") return hubPanel("PARAMÈTRES NOVA","Contrôle les données enregistrées localement sur cet appareil.",'<div class="hub-setting-row"><span><b>Utiliser la mémoire locale</b><small>Ajouter tes éléments mémorisés au contexte de tes prochaines demandes.</small></span><input id="hubMemorySetting" type="checkbox"' + (localStorage.getItem("nova_memory_enabled") === "false" ? "" : " checked") + '></div><div class="hub-action-list"><button data-hub-export="1">↓ Exporter mes données NOVA</button><button data-clear-memory="1">Effacer la mémoire locale</button><button data-clear-projects="1">Effacer les projets</button><button data-clear-tasks="1">Effacer les tâches</button></div><div class="hub-note">L&apos;export contient l&apos;historique local, la mémoire, les projets et les tâches. Les suppressions locales ne suppriment pas les conversations déjà synchronisées sur le serveur.</div>');
+  if (name === "settings") return hubPanel("PARAMÈTRES NOVA","Choisis comment NOVA conserve et synchronise tes informations personnelles.",'<div class="hub-setting-row"><span><b>Utiliser la mémoire</b><small>Ajouter tes éléments mémorisés au contexte de tes prochaines demandes.</small></span><input id="hubMemorySetting" type="checkbox"' + (localStorage.getItem("nova_memory_enabled") === "false" ? "" : " checked") + '></div><label class="hub-check"><input id="hubCloudSync" type="checkbox"' + (hubCloudSyncEnabled() ? " checked" : "") + '> Synchroniser mes souvenirs, projets et tâches avec mon compte NOVA</label><div class="hub-note">Quand cette option est activée et que tu es connecté, ces données sont enregistrées dans ton espace Firebase pour les retrouver sur tes autres appareils. Désactiver la synchronisation arrête les prochains envois mais ne supprime pas les copies déjà enregistrées dans le cloud.</div><div class="hub-action-list"><button data-hub-export="1">↓ Exporter mes données NOVA</button><button data-clear-memory="1">Effacer la mémoire locale</button><button data-clear-projects="1">Effacer les projets locaux</button><button data-clear-tasks="1">Effacer les tâches locales</button></div><div class="hub-note">Les suppressions locales ne suppriment pas les données cloud déjà synchronisées.</div>');
   if (name === "model") return hubPanel("NOVA MODEL · PERSONNALISÉ","Ton modèle entraîné est basé sur Qwen2.5-1.5B-Instruct avec un adaptateur LoRA. Le paquet d'entraînement existe, mais il n'est pas encore déployé comme moteur de production dans cette application.",'<div class="hub-model-card"><div class="hub-model-orb">✦</div><div><b>NOVA MODEL 1.0</b><small>Qwen2.5-1.5B-Instruct · LoRA r=16 · alpha=32</small><span class="hub-model-status">Entraîné · déploiement à finaliser</span></div></div><div class="hub-note">Le serveur en production utilise actuellement un modèle de secours Cloudflare. Je ne vais pas afficher « modèle personnalisé actif » tant que le serveur ne confirme pas qu&apos;il charge réellement tes poids LoRA.</div><div class="hub-action-list"><button data-launch-prompt="Aide-moi à préparer le déploiement de mon modèle NOVA Qwen2.5-1.5B LoRA : inventorie les fichiers nécessaires, le format d&apos;export et les tests à effectuer sans remplacer le modèle de secours avant validation.">Préparer le déploiement du modèle personnalisé</button><button data-launch-prompt="Explique-moi comment convertir proprement mon adaptateur Qwen2.5-1.5B LoRA en un format utilisable pour une inférence locale hors ligne, avec les contraintes de mémoire et de compatibilité.">Préparer l&apos;export hors ligne</button></div><div class="hub-note">Pour le vrai mode IA hors ligne personnalisé, il faut exporter les poids complets dans un format compatible navigateur/appareil puis les télécharger une fois. Le fichier modèle n&apos;est pas encore inclus dans le dépôt.</div>');
   if (name === "offline") return hubPanel("NOVA OFFLINE","Le shell de l'application et ces outils locaux fonctionnent sans réseau. Le modèle neuronal personnalisé hors ligne sera activé après export et intégration de ses poids.",'<div class="hub-offline-status"><span class="hub-offline-dot"></span><b>' + (navigator.onLine ? "Connexion disponible" : "Tu es hors ligne") + '</b><small>Application et outils locaux disponibles.</small></div><div class="hub-form"><label>Outil local</label><select id="hubOfflineTool"><option value="count">Compter les mots et caractères</option><option value="upper">Mettre en majuscules</option><option value="lower">Mettre en minuscules</option><option value="checklist">Transformer en checklist</option><option value="clean">Nettoyer les espaces</option></select><textarea id="hubOfflineText" rows="4" placeholder="Écris ou colle ton texte ici…"></textarea><button class="hub-primary" id="hubOfflineRun">Exécuter sans Internet</button><pre class="hub-file-preview" id="hubOfflineResult">Le résultat apparaîtra ici.</pre></div><div class="hub-note">Limite actuelle : ces outils sont locaux et ne remplacent pas un grand modèle de langage. Le modèle Qwen personnalisé doit encore être exporté en format d&apos;inférence compatible.</div>');
   if (name === "automation") {
     const tasks = hubRead(HUB_TASKS_KEY, []);
-    return hubPanel("NOVA AUTOMATION","Crée des tâches et dates de rappel. Les rappels sont vérifiés quand NOVA est ouvert ; les notifications en arrière-plan ne sont pas encore activées.",'<form id="hubTaskForm" class="hub-form"><label>Nouvelle tâche</label><input id="hubTaskName" required maxlength="140" placeholder="Ex. Vérifier la nouvelle version"><label>Date et heure (facultatif)</label><input id="hubTaskDate" type="datetime-local"><button class="hub-primary">＋ Ajouter à ma liste</button></form><div class="hub-saved-list">' + (tasks.length ? tasks.map((t,i) => '<div class="hub-task-row"><label><input type="checkbox" data-task-done="' + i + '"' + (t.done ? ' checked' : '') + '> <span class="' + (t.done ? 'is-done' : '') + '">' + hubEscape(t.name) + '<small>' + hubEscape(t.date ? new Date(t.date).toLocaleString() : "Sans échéance") + '</small></span></label><button data-task-delete="' + i + '">×</button></div>').join("") : '<p class="hub-note">Ta liste est vide. Ajoute une première tâche.</p>') + '</div><button class="hub-secondary" data-launch-prompt="Aide-moi à transformer mon objectif en plan d’action avec des étapes réalistes, des priorités et des échéances.">Faire planifier un objectif par NOVA</button>');
+    return hubPanel("NOVA AUTOMATION","Crée des tâches et dates de rappel. NOVA vérifie les échéances tant que l'application est ouverte. Les rappels lorsque l'application est fermée ne sont pas encore activés.",'<form id="hubTaskForm" class="hub-form"><label>Nouvelle tâche</label><input id="hubTaskName" required maxlength="140" placeholder="Ex. Vérifier la nouvelle version"><label>Date et heure (facultatif)</label><input id="hubTaskDate" type="datetime-local"><button class="hub-primary">＋ Ajouter à ma liste</button></form><div class="hub-saved-list">' + (tasks.length ? tasks.map((t,i) => '<div class="hub-task-row"><label><input type="checkbox" data-task-done="' + i + '"' + (t.done ? ' checked' : '') + '> <span class="' + (t.done ? 'is-done' : '') + '">' + hubEscape(t.name) + '<small>' + hubEscape(t.date ? new Date(t.date).toLocaleString() : "Sans échéance") + '</small></span></label><button data-task-delete="' + i + '">×</button></div>').join("") : '<p class="hub-note">Ta liste est vide. Ajoute une première tâche.</p>') + '</div><button class="hub-secondary" data-launch-prompt="Aide-moi à transformer mon objectif en plan d’action avec des étapes réalistes, des priorités et des échéances.">Faire planifier un objectif par NOVA</button>');
   }
 }
 function hubMemoryContext() {
@@ -690,9 +767,20 @@ function hubCheckReminders() {
   const due = tasks.filter(t => !t.done && t.date && new Date(t.date).getTime() <= now && !t.notified);
   if (!due.length) return;
   due.forEach(t => t.notified = true); hubWrite(HUB_TASKS_KEY, tasks);
-  toast("Rappel NOVA : " + due[0].name + (due.length > 1 ? " (+" + (due.length - 1) + ")" : ""));
+  const title = "Rappel NOVA : " + due[0].name + (due.length > 1 ? " (+" + (due.length - 1) + ")" : "");
+  let notificationsEnabled = false;
+  try {
+    const preferences = JSON.parse(localStorage.getItem("nova_preferences_v1") || "{}");
+    notificationsEnabled = preferences.notifications === true && "Notification" in window && Notification.permission === "granted";
+  } catch {}
+  if (notificationsEnabled) {
+    try { new Notification("NOVA AI", { body: title, tag: "nova-reminder-" + now }); }
+    catch { toast(title); }
+  } else toast(title);
 }
 $("novaHubButton").onclick = () => { hubHome(); $("novaHubDialog").showModal(); hubCheckReminders(); };
+setInterval(() => { if (!document.hidden) hubCheckReminders(); }, 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) hubCheckReminders(); });
 $("novaHubClose").onclick = () => $("novaHubDialog").close();
 $("novaHubHome").onclick = hubHome;
 $("novaHubContent").addEventListener("click", event => {
@@ -800,7 +888,18 @@ $("novaHubContent").addEventListener("submit", event => {
 });
 $("novaHubContent").addEventListener("change", event => {
   if (event.target.id === "hubTaskDate") return;
-  if (event.target.id === "hubMemorySetting") { localStorage.setItem("nova_memory_enabled", event.target.checked ? "true" : "false"); toast(event.target.checked ? "Mémoire locale activée." : "Mémoire locale désactivée."); return; }
+  if (event.target.id === "hubMemorySetting") { localStorage.setItem("nova_memory_enabled", event.target.checked ? "true" : "false"); toast(event.target.checked ? "Mémoire activée." : "Mémoire désactivée."); return; }
+  if (event.target.id === "hubCloudSync") {
+    localStorage.setItem(HUB_CLOUD_SYNC_KEY, event.target.checked ? "true" : "false");
+    if (event.target.checked) {
+      if (!currentUser) toast("Connecte-toi pour activer la synchronisation cloud.");
+      else { hubLoadCloudWorkspace(); toast("Synchronisation cloud activée."); }
+    } else {
+      hubWorkspaceReady = false; clearTimeout(hubWorkspaceSyncTimer);
+      toast("Synchronisation arrêtée. Les copies déjà enregistrées dans le cloud ne sont pas supprimées.");
+    }
+    return;
+  }
   if (event.target.id === "hubMemoryUse") { localStorage.setItem("nova_memory_enabled", event.target.checked ? "true" : "false"); return; }
   if (event.target.dataset.taskDone !== undefined) {
     const tasks = hubRead(HUB_TASKS_KEY, []); const task = tasks[Number(event.target.dataset.taskDone)];
