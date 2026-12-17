@@ -20,7 +20,7 @@ app.use(createProxyMiddleware({
 }));
 
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(express.json({ limit: "32kb" }));
+app.use(express.json({ limit: "256kb" }));
 
 let firebaseReady = false;
 try {
@@ -93,9 +93,12 @@ app.get("/api/health", (_req, res) => {
     conversationSyncConfigured: firebaseReady,
     imageGenerationConfigured: Boolean(process.env.NOVA_API_URL && process.env.NOVA_API_KEY),
     imageGenerationEndToEndTested: false,
-    webSearchConfigured: false,
-    voiceConfigured: false,
-    fileAnalysisConfigured: false
+    webSearchConfigured: true,
+    voiceConfigured: true,
+    fileAnalysisConfigured: true,
+    cloudWorkspaceConfigured: firebaseReady,
+    conversationSharingConfigured: firebaseReady,
+    visionConfigured: Boolean(process.env.NOVA_VISION_ENABLED === "true")
   });
 });
 
@@ -213,7 +216,7 @@ app.get("/api/conversations", requireFirebaseUser, async (req, res) => {
       .where("uid", "==", req.user.uid).limit(50).get();
     const conversations = snapshot.docs.map(doc => {
       const data = doc.data();
-      return { id: data.id, title: data.title, messages: data.messages || [], updatedAt: data.updatedAt?.toDate?.()?.toISOString?.() || null };
+      return { id: data.id, title: data.title, messages: data.messages || [], pinned: Boolean(data.pinned), archived: Boolean(data.archived), updatedAt: data.updatedAt?.toDate?.()?.toISOString?.() || null };
     }).sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
     res.set("Cache-Control", "no-store");
     res.json({ conversations });
@@ -239,7 +242,7 @@ app.put("/api/conversations/:id", requireFirebaseUser, async (req, res) => {
   }
   try {
     const ref = db().collection("nova_conversations").doc(req.user.uid + "_" + id);
-    await ref.set({ uid: req.user.uid, id, title, messages: cleanMessages, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+    await ref.set({ uid: req.user.uid, id, title, messages: cleanMessages, pinned: Boolean(body.pinned), archived: Boolean(body.archived), updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
     res.json({ saved: true, id });
   } catch (error) {
     console.error("Conversation sync write error:", error.message);
@@ -270,6 +273,124 @@ app.post("/api/chat", requireFirebaseUser, async (req, res) => {
     console.error("NOVA upstream error:", error.message);
     res.status(error.status || 502).json({ error: error.message || "Impossible de joindre NOVA." });
   }
+});
+
+// Recherche Web publique DuckDuckGo. Les extraits sont des aperçus, pas le texte intégral des pages.
+function searchDecode(value) {
+  return String(value || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&#x([0-9a-f]+);/gi, (_m, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&#(\d+);/g, (_m, n) => String.fromCodePoint(Number(n)));
+}
+function searchStrip(value) { return searchDecode(String(value || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()); }
+async function searchDuckDuckGo(query, limit = 6) {
+  const response = await fetch("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query), {
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; NOVAAssistant/1.0; +https://nova-ai-platform.onrender.com)" },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) throw new Error("Le moteur de recherche a répondu avec le code " + response.status + ".");
+  const html = await response.text();
+  const anchors = [...html.matchAll(/<a\b[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
+  const results = [];
+  for (const match of anchors) {
+    try {
+      let href = searchDecode(match[1]);
+      if (href.startsWith("//")) href = "https:" + href;
+      let target = new URL(href);
+      if (target.hostname.endsWith("duckduckgo.com") && target.searchParams.has("uddg")) target = new URL(target.searchParams.get("uddg"));
+      if (!["http:", "https:"].includes(target.protocol) || /duckduckgo\.com$/i.test(target.hostname)) continue;
+      const tail = html.slice((match.index || 0) + match[0].length, (match.index || 0) + match[0].length + 1800);
+      const snippetMatch = tail.match(/<(?:a|div|td)[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div|td)>/i);
+      results.push({ title: searchStrip(match[2]).slice(0, 180), url: target.toString(), domain: target.hostname.replace(/^www\./, ""), snippet: searchStrip(snippetMatch?.[1] || "").slice(0, 420) });
+      if (results.length >= limit) break;
+    } catch { /* Résultat mal formé ignoré. */ }
+  }
+  return results;
+}
+const searchThrottle = new Map();
+app.post("/api/search", requireFirebaseUser, async (req, res) => {
+  const query = typeof req.body.query === "string" ? req.body.query.trim() : "";
+  const deep = Boolean(req.body.deep);
+  if (!query) return res.status(400).json({ error: "Écris une question à rechercher." });
+  if (query.length > 300) return res.status(413).json({ error: "La recherche est limitée à 300 caractères." });
+  const now = Date.now(), previous = searchThrottle.get(req.user.uid) || [];
+  const recent = previous.filter(time => now - time < 60000);
+  if (recent.length >= 12) return res.status(429).json({ error: "Trop de recherches. Réessaie dans une minute." });
+  recent.push(now); searchThrottle.set(req.user.uid, recent);
+  try {
+    const queries = deep ? [query, query + " sources officielles", query + " études et analyses"] : [query];
+    const pages = await Promise.all(queries.map(q => searchDuckDuckGo(q, deep ? 5 : 8).catch(error => ({ error: error.message }))));
+    const unique = new Map();
+    pages.forEach(page => Array.isArray(page) && page.forEach(item => { if (!unique.has(item.url)) unique.set(item.url, item); }));
+    const results = [...unique.values()].slice(0, deep ? 12 : 8);
+    if (!results.length) return res.status(502).json({ error: pages.find(page => page?.error)?.error || "Aucun résultat exploitable n'a été trouvé." });
+    res.set("Cache-Control", "no-store");
+    res.json({ query, deep, results, searchedAt: new Date().toISOString(), note: "Les extraits sont des aperçus du moteur de recherche. Ouvre les liens pour lire et vérifier les pages originales." });
+  } catch (error) { res.status(503).json({ error: error.message || "Recherche Web momentanément indisponible." }); }
+});
+
+// Espace de travail privé et synchronisé par compte Firebase.
+const workspaceLimits = { memory: 50, projects: 50, tasks: 100, assistants: 30 };
+function cleanWorkspaceArray(value, type) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, workspaceLimits[type]).map(item => {
+    if (type === "memory") return String(item || "").trim().slice(0, 240);
+    if (type === "projects") return { name: String(item?.name || "").trim().slice(0, 70), desc: String(item?.desc || "").trim().slice(0, 500), createdAt: String(item?.createdAt || "").slice(0, 40) };
+    if (type === "tasks") return { name: String(item?.name || "").trim().slice(0, 140), date: String(item?.date || "").slice(0, 40), done: Boolean(item?.done), notified: Boolean(item?.notified) };
+    return { id: String(item?.id || crypto.randomUUID()).slice(0, 80), name: String(item?.name || "").trim().slice(0, 60), description: String(item?.description || "").trim().slice(0, 180), instructions: String(item?.instructions || "").trim().slice(0, 3000) };
+  }).filter(item => typeof item === "string" ? item.length > 0 : (item.name || item.instructions));
+}
+app.get("/api/workspace", requireFirebaseUser, async (req, res) => {
+  try {
+    const snapshot = await db().collection("nova_workspaces").doc(req.user.uid).get();
+    const data = snapshot.exists ? snapshot.data() : {};
+    res.set("Cache-Control", "no-store");
+    res.json({ memory: cleanWorkspaceArray(data.memory, "memory"), projects: cleanWorkspaceArray(data.projects, "projects"), tasks: cleanWorkspaceArray(data.tasks, "tasks"), assistants: cleanWorkspaceArray(data.assistants, "assistants") });
+  } catch (error) { console.error("Workspace read error:", error.message); res.status(503).json({ error: "La synchronisation de ton espace NOVA est indisponible." }); }
+});
+app.put("/api/workspace", requireFirebaseUser, async (req, res) => {
+  try {
+    const workspace = {
+      uid: req.user.uid,
+      memory: cleanWorkspaceArray(req.body?.memory, "memory"),
+      projects: cleanWorkspaceArray(req.body?.projects, "projects"),
+      tasks: cleanWorkspaceArray(req.body?.tasks, "tasks"),
+      assistants: cleanWorkspaceArray(req.body?.assistants, "assistants"),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    };
+    await db().collection("nova_workspaces").doc(req.user.uid).set(workspace);
+    res.json({ saved: true });
+  } catch (error) { console.error("Workspace write error:", error.message); res.status(503).json({ error: "Impossible de synchroniser ton espace NOVA." }); }
+});
+
+// Crée un partage uniquement lorsque le propriétaire appuie explicitement sur « Partager ».
+app.post("/api/share", requireFirebaseUser, async (req, res) => {
+  const id = String(req.body?.id || "");
+  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return res.status(400).json({ error: "Identifiant de discussion invalide." });
+  try {
+    const snapshot = await db().collection("nova_conversations").doc(req.user.uid + "_" + id).get();
+    if (!snapshot.exists || snapshot.data().uid !== req.user.uid) return res.status(404).json({ error: "Discussion introuvable." });
+    const data = snapshot.data(), token = crypto.randomBytes(12).toString("base64url");
+    await db().collection("nova_shared_conversations").doc(token).create({
+      title: String(data.title || "Discussion NOVA").slice(0, 80),
+      messages: (Array.isArray(data.messages) ? data.messages : []).slice(0, 200).map(m => ({ role: m.role === "user" ? "user" : "assistant", text: String(m.text || "").slice(0, 8000) })),
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000)
+    });
+    res.status(201).json({ url: "/share/" + token, expiresInDays: 90 });
+  } catch (error) { console.error("Conversation share error:", error.message); res.status(503).json({ error: "Impossible de créer le lien de partage." }); }
+});
+app.get("/api/share/:token", async (req, res) => {
+  const token = String(req.params.token || "");
+  if (!/^[A-Za-z0-9_-]{12,40}$/.test(token)) return res.status(404).json({ error: "Partage introuvable." });
+  try {
+    const snapshot = await db().collection("nova_shared_conversations").doc(token).get();
+    if (!snapshot.exists) return res.status(404).json({ error: "Ce lien de partage n'existe plus." });
+    const data = snapshot.data();
+    if (data.expiresAt?.toDate?.() && data.expiresAt.toDate().getTime() < Date.now()) return res.status(410).json({ error: "Ce lien de partage a expiré." });
+    res.set("Cache-Control", "no-store");
+    res.json({ title: String(data.title || "Discussion NOVA"), messages: Array.isArray(data.messages) ? data.messages : [] });
+  } catch { res.status(503).json({ error: "Le partage est momentanément indisponible." }); }
 });
 
 // Une seule clé active par compte. La clé complète n'est montrée qu'une fois;
@@ -350,6 +471,7 @@ app.post("/v1/chat", async (req, res) => {
   }
 });
 
+app.get("/share/:token", (_req, res) => res.sendFile(path.join(ROOT, "public", "share.html")));
 app.use(express.static(path.join(ROOT, "public"), { extensions: ["html"] }));
 app.get("*", (_req, res) => res.sendFile(path.join(ROOT, "public", "index.html")));
 

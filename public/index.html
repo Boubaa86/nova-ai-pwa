@@ -22,6 +22,7 @@
       <button class="api-access-button" id="apiAccessButton"><span class="api-button-icon">⌘</span><span><strong>Obtenir une clé API</strong><small>Accès développeur NOVA</small></span><span class="api-arrow">↗</span></button>
       <div class="side-label">CONVERSATIONS</div>
       <input id="historySearch" class="history-search" type="search" placeholder="Rechercher une discussion…" aria-label="Rechercher dans les conversations">
+      <button id="archivedToggle" class="history-filter" type="button">Voir les archives</button>
       <div id="history" class="history"></div>
       <div class="sidebar-bottom">
         <div class="model-pill"><span class="pulse"></span><span id="modelState">NOVA AI · vérification…</span></div>
@@ -50,6 +51,9 @@
       </section>
       <footer class="composer-wrap">
         <div class="composer">
+          <button id="attachButton" class="tool-button" type="button" aria-label="Joindre un fichier" title="Joindre un fichier">📎</button>
+          <button id="micButton" class="tool-button" type="button" aria-label="Parler à NOVA" title="Dictée vocale">🎙</button>
+          <button id="webSearchButton" class="tool-button" type="button" aria-pressed="false" aria-label="Activer la recherche Web" title="Recherche Web">⌕</button>
           <textarea id="prompt" rows="1" placeholder="Écris ton message à NOVA…" maxlength="8000"></textarea>
           <button id="generateButton" class="generate-button" aria-label="Créer une image" title="Créer une image">✧</button>
           <button id="sendButton" class="send-button" aria-label="Envoyer">↑</button>
@@ -192,7 +196,8 @@
       <footer class="nova-hub-footer"><span>Les fonctions locales restent sur cet appareil.</span><button type="button" id="novaHubHome">← Tous les outils</button></footer>
     </div>
   </dialog>
-  <input id="novaHubFileInput" type="file" accept=".txt,.md,.csv,.json,.html,.xml,.js,.css,.py,.log,text/plain,application/json" hidden>
+  <input id="novaHubFileInput" type="file" accept=".txt,.md,.csv,.json,.html,.xml,.js,.css,.py,.log,.pdf,image/png,image/jpeg,image/webp,text/plain,application/json" hidden>
+  <input id="novaAttachInput" type="file" accept=".txt,.md,.csv,.json,.html,.xml,.js,.css,.py,.log,.pdf,text/plain,application/json" hidden>
   <div class="toast" id="toast" role="status"></div>
   <script type="module" src="/app.js"></script>
 </body>
