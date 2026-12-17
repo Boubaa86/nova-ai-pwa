@@ -18,6 +18,11 @@ let pendingApiPanel = false;
 let busy = false;
 let conversations = JSON.parse(localStorage.getItem("nova_conversations") || "[]");
 let activeId = null;
+let showArchived = false;
+let webSearchEnabled = false;
+let pendingAttachmentText = "";
+let pendingAttachmentName = "";
+let hubDataContext = "";
 
 function toast(message) {
   const el = $("toast"); el.textContent = message; el.classList.add("show");
@@ -30,7 +35,7 @@ function save() {
 }
 let cloudSyncQueue = Promise.resolve();
 function syncConversation(item) {
-  const snapshot = { title: item.title, messages: item.messages.slice(-200) };
+  const snapshot = { title: item.title, messages: item.messages.slice(-200), pinned: Boolean(item.pinned), archived: Boolean(item.archived) };
   cloudSyncQueue = cloudSyncQueue.catch(() => {}).then(async () => {
     const response = await fetch(apiUrl("/api/conversations/" + encodeURIComponent(item.id)), {
       method: "PUT", headers: await authHeaders(), body: JSON.stringify(snapshot)
@@ -67,11 +72,18 @@ function ensureConversation() {
 function renderHistory() {
   $("history").innerHTML = "";
   const query = ($("historySearch")?.value || "").trim().toLocaleLowerCase();
-  conversations.filter(c => !query || (c.title + " " + (c.messages || []).map(m => m.text).join(" ")).toLocaleLowerCase().includes(query)).forEach(c => {
+  const visible = conversations.filter(c => showArchived ? Boolean(c.archived) : !c.archived).sort((a,b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+  visible.filter(c => !query || (c.title + " " + (c.messages || []).map(m => m.text).join(" ")).toLocaleLowerCase().includes(query)).forEach(c => {
     const item = document.createElement("div"); item.className = "history-row";
     const b = document.createElement("button"); b.className = "history-item" + (c.id === activeId ? " active" : ""); b.textContent = c.title;
     b.onclick = () => { activeId = c.id; renderMessages(); $("sidebar").classList.remove("open"); };
     const actions = document.createElement("div"); actions.className = "history-actions";
+    const pin = document.createElement("button"); pin.type="button"; pin.title=c.pinned?"Désépingler":"Épingler"; pin.textContent=c.pinned?"★":"☆";
+    pin.onclick = event => { event.stopPropagation(); c.pinned=!c.pinned; syncConversation(c); renderHistory(); };
+    const archive = document.createElement("button"); archive.type="button"; archive.title=c.archived?"Désarchiver":"Archiver"; archive.textContent=c.archived?"↶":"▣";
+    archive.onclick = event => { event.stopPropagation(); c.archived=!c.archived; if(c.archived && activeId===c.id) activeId=conversations.find(x=>!x.archived&&x.id!==c.id)?.id||null; syncConversation(c); renderMessages(); };
+    const share = document.createElement("button"); share.type="button"; share.title="Partager"; share.textContent="↗";
+    share.onclick = async event => { event.stopPropagation(); try { const r=await fetch(apiUrl("/api/share"),{method:"POST",headers:await authHeaders(),body:JSON.stringify({id:c.id})}); const d=await r.json().catch(()=>({})); if(!r.ok)throw new Error(d.error||"Partage impossible."); const link=new URL(d.url,location.origin).href; try{await navigator.clipboard.writeText(link);toast("Lien de partage copié. Expiration dans 90 jours.");}catch{window.prompt("Copie ce lien :",link);} }catch(error){toast(error.message);} };
     const rename = document.createElement("button"); rename.type = "button"; rename.title = "Renommer"; rename.setAttribute("aria-label","Renommer"); rename.textContent = "✎";
     rename.onclick = event => { event.stopPropagation(); const title = window.prompt("Nouveau nom de la discussion :", c.title); if (title && title.trim()) { c.title = title.trim().slice(0,80); save(); renderHistory(); } };
     const remove = document.createElement("button"); remove.type = "button"; remove.title = "Supprimer"; remove.setAttribute("aria-label","Supprimer"); remove.textContent = "×";
@@ -84,7 +96,7 @@ function renderHistory() {
       if (currentUser) { try { await fetch(apiUrl("/api/conversations/" + encodeURIComponent(c.id)), { method:"DELETE", headers: await authHeaders() }); } catch (e) { console.warn(e); } }
       renderMessages();
     };
-    actions.append(rename,remove); item.append(b,actions); $("history").appendChild(item);
+    actions.append(pin,archive,share,rename,remove); item.append(b,actions); $("history").appendChild(item);
   });
 }
 function addMessage(role, text, persist = true) {
@@ -112,8 +124,12 @@ async function authHeaders() {
 }
 async function sendMessage(text) {
   const rawMessage = (text || $("prompt").value).trim();
-  const message = rawMessage;
-  let requestMessage = hubMemoryContext() + rawMessage;
+  const message = rawMessage || (pendingAttachmentText ? "Analyse le fichier joint." : "");
+  let requestMessage = hubMemoryContext() + message;
+  const activeAssistantId = localStorage.getItem("nova_active_assistant_v1");
+  const activeAssistant = hubRead("nova_custom_assistants_v1", []).find(item => item.id === activeAssistantId);
+  if (activeAssistant?.instructions) requestMessage = "ASSISTANT PERSONNALISÉ : " + activeAssistant.name + "\nInstructions : " + activeAssistant.instructions + "\n\nMission de l'utilisateur :\n" + requestMessage;
+  if (pendingAttachmentText) requestMessage += "\n\n[FICHIER JOINT : " + pendingAttachmentName + "]\n" + pendingAttachmentText.slice(0, 6200);
   if (novaSettings.language === "en") requestMessage = "Please answer in English.\n\n" + requestMessage;
   if (novaSettings.language === "es") requestMessage = "Responde en español.\n\n" + requestMessage;
   if (novaSettings.learning) requestMessage = "Explique progressivement, avec des mots simples, des exemples et une petite vérification de compréhension.\n\n" + requestMessage;
@@ -126,15 +142,27 @@ async function sendMessage(text) {
   }
   if (!currentUser) { toast("Connecte-toi pour discuter avec NOVA."); return; }
   $("prompt").value = ""; $("prompt").style.height = "auto";
-  $("welcome").hidden = true; addMessage("user", message);
+  const displayMessage = message + (pendingAttachmentText ? "\n📎 " + pendingAttachmentName : "");
+  $("welcome").hidden = true; addMessage("user", displayMessage);
+  pendingAttachmentText = ""; pendingAttachmentName = ""; $("attachButton").classList.remove("active");
   busy = true; $("sendButton").disabled = true;
   const wait = document.createElement("div"); wait.className = "message"; wait.innerHTML = '<div class="message-avatar">✦</div><div class="bubble typing">NOVA réfléchit…</div>';
   $("messages").appendChild(wait); $("chatArea").scrollTop = $("chatArea").scrollHeight;
+  let searchSourceResults = [];
   try {
+    if (webSearchEnabled) {
+      const searchResponse = await fetch(apiUrl("/api/search"), { method:"POST", headers:await authHeaders(), body:JSON.stringify({query:message,deep:false}) });
+      const searchData = await searchResponse.json().catch(()=>({}));
+      if (!searchResponse.ok) throw new Error(searchData.error || "Recherche Web indisponible.");
+      searchSourceResults = searchData.results || [];
+      requestMessage += "\n\nRÉSULTATS WEB (aperçus, pas lecture intégrale) :\n" + searchSourceResults.map((item,i)=>(i+1)+". "+item.title+"\n"+item.snippet+"\nSource : "+item.url).join("\n\n");
+      webSearchEnabled=false; $("webSearchButton").classList.remove("active"); $("webSearchButton").setAttribute("aria-pressed","false");
+    }
     const response = await fetch(apiUrl("/api/chat"), { method: "POST", headers: await authHeaders(), body: JSON.stringify({ message: requestMessage }) });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Erreur de connexion.");
     addMessage("assistant", data.response || "Je n'ai pas reçu de réponse.");
+    if (searchSourceResults.length) addMessage("assistant", "Sources à vérifier :\n" + searchSourceResults.map((item,i)=>(i+1)+". "+item.title+" — "+item.url).join("\n"));
     if (novaSettings.voiceOutput && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(data.response || "");
@@ -400,7 +428,28 @@ $("storageFileInput").addEventListener("change", async event => {
   if (file) await uploadPersonalFile(file);
 });
 $("historySearch").addEventListener("input", renderHistory);
+$("archivedToggle").onclick=()=>{showArchived=!showArchived;$("archivedToggle").textContent=showArchived?"Voir les discussions actives":"Voir les archives";renderHistory();};
 $("sendButton").onclick = () => sendMessage();
+$("webSearchButton").onclick=()=>{webSearchEnabled=!webSearchEnabled;$("webSearchButton").classList.toggle("active",webSearchEnabled);$("webSearchButton").setAttribute("aria-pressed",String(webSearchEnabled));toast(webSearchEnabled?"Recherche Web activée pour le prochain message.":"Recherche Web désactivée.");};
+$("attachButton").onclick=()=>$("novaAttachInput").click();
+$("novaAttachInput").addEventListener("change",async event=>{
+  const file=event.target.files?.[0];event.target.value="";if(!file)return;
+  if(file.size>2*1024*1024){toast("Fichier limité à 2 Mo.");return;}
+  try{let text="";
+    if(file.type==="application/pdf"||file.name.toLowerCase().endsWith(".pdf")){
+      const pdfjs=await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs");pdfjs.GlobalWorkerOptions.workerSrc="https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+      const pdf=await pdfjs.getDocument({data:await file.arrayBuffer()}).promise,pages=[];for(let i=1;i<=Math.min(pdf.numPages,12);i++){const page=await pdf.getPage(i),content=await page.getTextContent();pages.push(content.items.map(item=>item.str).join(" "));}text=pages.join("\n\n");
+    }else text=await file.text();
+    if(!text.trim())throw new Error("Aucun texte lisible dans ce fichier.");
+    pendingAttachmentText=text.slice(0,6200);pendingAttachmentName=file.name;$("attachButton").classList.add("active");if(!$("prompt").value.trim())$("prompt").value="Résume ce fichier et explique ses points importants.";toast("Fichier prêt : "+file.name+". Envoie ta question.");
+  }catch(error){toast(error.message||"Lecture du fichier impossible.");}
+});
+$("micButton").onclick=()=>{
+  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Recognition){toast("Dictée non prise en charge ici. Essaie le micro du clavier.");return;}
+  const rec=new Recognition();rec.lang=novaSettings.language==="en"?"en-US":novaSettings.language==="es"?"es-ES":"fr-FR";rec.interimResults=false;rec.maxAlternatives=1;$("micButton").classList.add("active");
+  rec.onresult=e=>{$("prompt").value=e.results[0][0].transcript;$("prompt").dispatchEvent(new Event("input"));$("micButton").classList.remove("active");sendMessage();};
+  rec.onerror=()=>{$("micButton").classList.remove("active");toast("Le micro n'a pas pu démarrer.");};rec.onend=()=> $("micButton").classList.remove("active");try{rec.start();}catch{$("micButton").classList.remove("active");toast("Impossible de démarrer le micro.");}
+};
 $("generateButton").onclick = () => generateImage();
 $("prompt").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && novaSettings.enterSend) { e.preventDefault(); sendMessage(); } });
 $("prompt").addEventListener("input", () => { $("prompt").style.height = "auto"; $("prompt").style.height = Math.min($("prompt").scrollHeight, 150) + "px"; });
@@ -519,7 +568,7 @@ onAuthStateChanged(auth, async user => {
   $("signButton").textContent = user ? "Déconnexion" : "Se connecter";
   $("userLabel").textContent = user ? (user.displayName || user.email || "Connecté") : "Non connecté";
   $("avatar").textContent = user ? (user.displayName || "N").slice(0,1).toUpperCase() : "N";
-  if (user) { $("authDialog").close(); await loadCloudConversations(); if (pendingApiPanel) { pendingApiPanel = false; openApiPanel(); } if (pendingHubPrompt) { const nextPrompt = pendingHubPrompt; pendingHubPrompt = ""; sendMessage(nextPrompt); } }
+  if (user) { $("authDialog").close(); await loadCloudWorkspace(); await loadCloudConversations(); if (pendingApiPanel) { pendingApiPanel = false; openApiPanel(); } if (pendingHubPrompt) { const nextPrompt = pendingHubPrompt; pendingHubPrompt = ""; sendMessage(nextPrompt); } }
   else { conversations = JSON.parse(localStorage.getItem("nova_conversations") || "[]"); activeId = null; renderMessages(); }
 });
 
@@ -543,7 +592,32 @@ function hubRead(key, fallback) {
   try { const value = JSON.parse(localStorage.getItem(key) || "null"); return Array.isArray(value) ? value : fallback; }
   catch { return fallback; }
 }
-function hubWrite(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
+const HUB_ASSISTANTS_KEY = "nova_custom_assistants_v1";
+let workspaceSyncTimer = null;
+function workspaceSnapshot() {
+  return { memory:hubRead(HUB_MEMORY_KEY,[]), projects:hubRead(HUB_PROJECTS_KEY,[]), tasks:hubRead(HUB_TASKS_KEY,[]), assistants:hubRead(HUB_ASSISTANTS_KEY,[]) };
+}
+async function syncWorkspaceNow() {
+  if (!currentUser) return;
+  try { const r=await fetch(apiUrl("/api/workspace"),{method:"PUT",headers:await authHeaders(),body:JSON.stringify(workspaceSnapshot())}); if(!r.ok)throw new Error("Synchronisation refusée ("+r.status+")."); }
+  catch(error) { console.warn("NOVA workspace sync:",error.message); }
+}
+function scheduleWorkspaceSync() { if(!currentUser)return; clearTimeout(workspaceSyncTimer); workspaceSyncTimer=setTimeout(syncWorkspaceNow,800); }
+async function loadCloudWorkspace() {
+  if(!currentUser)return;
+  try {
+    const r=await fetch(apiUrl("/api/workspace"),{headers:await authHeaders()}),d=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(d.error||"Espace cloud indisponible.");
+    const keys={memory:HUB_MEMORY_KEY,projects:HUB_PROJECTS_KEY,tasks:HUB_TASKS_KEY,assistants:HUB_ASSISTANTS_KEY};
+    for(const [field,key] of Object.entries(keys)){
+      const local=hubRead(key,[]),remote=Array.isArray(d[field])?d[field]:[];
+      const merged=field==="memory"?[...new Set([...remote,...local])]:[...remote,...local.filter(item=>!remote.some(x=>x.id?x.id===item.id:JSON.stringify(x)===JSON.stringify(item)))];
+      if(merged.length)localStorage.setItem(key,JSON.stringify(merged.slice(0,field==="tasks"?100:50)));
+    }
+    scheduleWorkspaceSync();
+  } catch(error) { console.warn("NOVA workspace load:",error.message); }
+}
+function hubWrite(key, value) { localStorage.setItem(key, JSON.stringify(value)); scheduleWorkspaceSync(); }
 function hubEscape(value) {
   return String(value == null ? "" : value).replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[ch]));
 }
@@ -562,8 +636,13 @@ function hubHome() {
     ["live","♫","NOVA LIVE","Dicter des messages et écouter les réponses à voix haute.","Voix de l&apos;appareil"],
     ["files","▤","NOVA FILES","Importer un document texte et demander une analyse.","Importer un fichier"],
     ["market","▦","MARKETPLACE","Des outils prêts à l'emploi : traduction, cours, rédaction, maths…","100 outils guidés"],
-    ["projects","▣","NOVA PROJECTS","Créer des espaces de travail avec objectifs et notes.","Gérer les projets"],
-    ["automation","◷","NOVA AUTOMATION","Organiser des tâches et des rappels visibles dans NOVA.","Liste de tâches"],
+    ["projects","▣","NOVA PROJECTS","Créer des espaces de travail avec objectifs et notes synchronisés.","Gérer les projets"],
+    ["assistants","✦","MES ASSISTANTS","Créer tes propres assistants spécialisés.","Créer un assistant"],
+    ["data","▤","NOVA DATA","Analyser localement un tableau CSV et ses statistiques.","Analyse de données"],
+    ["whiteboard","▧","TABLEAU BLANC","Dessiner et exporter tes idées en PNG.","Ouvrir le tableau"],
+    ["code-runner","</>","JAVASCRIPT LAB","Tester JavaScript dans une fenêtre isolée.","Exécuter du code"],
+    ["connectors","⇄","CONNECTEURS","Gérer les connexions disponibles.","Voir les connexions"],
+    ["automation","◷","NOVA AUTOMATION","Organiser des tâches et rappels lorsque NOVA reste ouvert.","Liste de tâches"],
     ["model","◈","NOVA MODEL","État du modèle personnalisé Qwen + LoRA et options locales.","Modèle IA"],
     ["offline","⌁","NOVA OFFLINE","Outils locaux utilisables sans connexion Internet.","Mode hors ligne"],
     ["settings","⚙","PARAMÈTRES NOVA","Contrôler la mémoire locale, exporter ou effacer tes données.","Confidentialité"]
@@ -588,9 +667,26 @@ function hubAgents() {
     agents.map(a => '<button class="hub-agent" data-agent="' + a[0] + '"><b>' + a[1] + ' ' + a[2] + '</b><span>' + a[3] + '</span><small>Lancer cet agent →</small></button>').join("") +
     '</div>');
 }
+function parseCsvRows(text) {
+  const first=(text.split(/\r?\n/,1)[0]||""),delimiter=[",",";","\t"].sort((a,b)=>first.split(b).length-first.split(a).length)[0];
+  const rows=[];let row=[],cell="",quoted=false;
+  for(let i=0;i<text.length;i++){const ch=text[i];if(ch==='"'&&quoted&&text[i+1]==='"'){cell+='"';i++;}else if(ch==='"')quoted=!quoted;else if(ch===delimiter&&!quoted){row.push(cell);cell="";}else if((ch==="\n"||ch==="\r")&&!quoted){if(ch==="\r"&&text[i+1]==="\n")i++;row.push(cell);rows.push(row);row=[];cell="";}else cell+=ch;}
+  row.push(cell);if(row.some(v=>v.trim()))rows.push(row);return rows;
+}
+async function hubRunWebSearch(query,deep){
+  const box=$("hubSearchResults");box.textContent="Recherche sur le Web…";
+  try{
+    const r=await fetch(apiUrl("/api/search"),{method:"POST",headers:await authHeaders(),body:JSON.stringify({query,deep})}),d=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(d.error||"Recherche indisponible.");
+    const results=d.results||[];
+    box.innerHTML=results.map((item,i)=>'<article class="hub-search-result"><small>'+hubEscape(item.domain)+'</small><a href="'+hubEscape(item.url)+'" target="_blank" rel="noopener noreferrer"><b>'+(i+1)+'. '+hubEscape(item.title)+'</b></a><p>'+hubEscape(item.snippet||"Aucun extrait disponible.")+'</p></article>').join("");
+    const ask=document.createElement("button");ask.className="hub-primary";ask.textContent="Synthétiser avec NOVA";
+    ask.onclick=()=>hubLaunch("Compare ces résultats Web, précise les dates, distingue les faits des extraits et indique les limites.\n\n"+results.map((item,i)=>(i+1)+". "+item.title+"\n"+item.snippet+"\n"+item.url).join("\n\n"));box.appendChild(ask);
+  }catch(error){box.textContent=error.message||"Recherche impossible.";}
+}
 function hubOpenModule(name) {
   if (name === "agents") return hubAgents();
-  if (name === "search") return hubPanel("DEEP SEARCH","Le moteur de recherche Web intégré n&apos;est pas encore connecté. Cette version ouvre une recherche Google réelle et NOVA peut ensuite analyser les liens ou extraits que tu lui donnes.",'<form id="hubSearchForm" class="hub-form"><label>Ta question de recherche</label><input id="hubSearchQuery" required maxlength="300" placeholder="Ex. Les dernières découvertes sur Mars"><button class="hub-primary">Rechercher sur Google ↗</button></form><div class="hub-note">Après la recherche, copie les liens ou les passages importants dans NOVA pour obtenir un rapport structuré avec comparaison des sources. NOVA ne prétendra pas avoir lu une page que tu ne lui as pas fournie.</div><button class="hub-secondary" data-launch-prompt="Aide-moi à préparer une recherche approfondie. Propose des mots-clés, des critères pour évaluer les sources et un plan de rapport.">Préparer ma recherche avec NOVA</button>');
+  if (name === "search") return hubPanel("DEEP SEARCH","Recherche des pages publiques et compare les extraits trouvés. Ouvre les sources originales pour vérifier.",'<form id="hubSearchForm" class="hub-form"><label>Question ou sujet</label><input id="hubSearchQuery" required maxlength="300" placeholder="Ex. Découvertes récentes sur Mars"><label class="hub-check"><input id="hubSearchDeep" type="checkbox" checked> Recherche approfondie (plusieurs requêtes)</label><button class="hub-primary">⌕ Rechercher sur le Web</button></form><div id="hubSearchResults" class="hub-search-results"></div><div class="hub-note">Les résultats sont des aperçus DuckDuckGo, pas la lecture intégrale des pages.</div>');
   if (name === "studio") return hubPanel("NOVA STUDIO","Crée une image ou prépare les éléments d&apos;un projet vidéo, audio ou graphique.",'<div class="hub-form"><label>Décris ce que tu veux créer</label><textarea id="hubStudioPrompt" rows="3" maxlength="1800" placeholder="Ex. Un logo cosmique cyan pour NOVA AI…"></textarea><div class="hub-actions"><button class="hub-primary" data-studio-image="1">✧ Générer une image</button><button class="hub-secondary" data-studio-story="1">Créer un storyboard</button><button class="hub-secondary" data-studio-audio="1">Préparer un brief audio</button></div></div><div class="hub-note">La génération d&apos;image utilise le service déjà présent dans NOVA. La vidéo et la musique ne sont pas encore générées directement : NOVA peut préparer un storyboard ou un brief prêt à produire.</div>');
   if (name === "code") return hubPanel("NOVA CODE","Choisis une mission de programmation. NOVA ouvrira une conversation dédiée à ton besoin.",'<div class="hub-action-list"><button data-code-task="new">＋ Créer une application</button><button data-code-task="debug">⌁ Corriger un bug</button><button data-code-task="explain">▤ Expliquer du code</button><button data-code-task="test">✓ Écrire des tests</button><button data-code-task="review">⌕ Vérifier la sécurité et la qualité</button></div><label class="hub-label">Précise ton langage ou ton projet</label><input id="hubCodeContext" placeholder="Ex. JavaScript, Python, site NOVA…"><button class="hub-primary" data-code-custom="1">Lancer NOVA CODE →</button>');
   if (name === "memory") {
@@ -598,7 +694,7 @@ function hubOpenModule(name) {
     return hubPanel("NOVA MEMORY","Cette mémoire est enregistrée localement dans ce navigateur. Tu peux modifier ou supprimer chaque élément.",'<form id="hubMemoryForm" class="hub-form"><label>Information à mémoriser</label><input id="hubMemoryInput" maxlength="240" required placeholder="Ex. Je préfère les explications courtes"><button class="hub-primary">＋ Ajouter à ma mémoire</button></form><label class="hub-label">Mes éléments (' + memories.length + ')</label><div class="hub-saved-list">' + (memories.length ? memories.map((m,i) => '<div><span>' + hubEscape(m) + '</span><button data-memory-delete="' + i + '" aria-label="Supprimer">×</button></div>').join("") : '<p class="hub-note">Aucune mémoire enregistrée. Ajoute une préférence ou un objectif.</p>') + '</div><label class="hub-check"><input id="hubMemoryUse" type="checkbox"' + (localStorage.getItem("nova_memory_enabled") === "false" ? "" : " checked") + '> Utiliser ces éléments dans mes prochaines demandes à NOVA</label><div class="hub-note">Les éléments ne quittent pas cet appareil tant que tu ne les inclus pas dans un message. Cette mémoire locale est distincte d&apos;une mémoire synchronisée sur tous les appareils.</div>');
   }
   if (name === "live") return hubPanel("NOVA LIVE","Utilise la reconnaissance vocale et la lecture vocale de ton navigateur. La disponibilité dépend de ton appareil et de ton navigateur.",'<div class="hub-voice-card"><div class="hub-voice-orb">♫</div><strong id="hubVoiceStatus">Prêt à écouter</strong><p>Appuie sur le micro, parle, puis relis et envoie ton message à NOVA.</p><button class="hub-primary" id="hubVoiceStart">🎙 Démarrer la dictée</button><button class="hub-secondary" id="hubVoiceRead">▶ Lire la dernière réponse de NOVA</button><button class="hub-secondary" id="hubVoiceStop">■ Arrêter la lecture</button></div><div class="hub-note">La voix utilise les fonctions intégrées du navigateur. Aucun appel vocal en direct bidirectionnel n&apos;est encore connecté au serveur.</div>');
-  if (name === "files") return hubPanel("NOVA FILES","Importe un fichier texte, code, CSV ou JSON. Son contenu sera envoyé à NOVA uniquement lorsque tu appuieras sur Analyser.",'<div class="hub-file-drop"><strong id="hubFileName">Aucun fichier sélectionné</strong><p>Formats pris en charge : TXT, MD, CSV, JSON, HTML, JS, CSS, PY et LOG · 200 Ko max.</p><button class="hub-secondary" id="hubChooseFile">Choisir un fichier</button><button class="hub-primary" id="hubAnalyzeFile" disabled>Analyser avec NOVA →</button></div><div class="hub-note">Les PDF et images ne sont pas encore extraits automatiquement dans cette version.</div>');
+  if (name === "files") return hubPanel("NOVA FILES","Importe un document texte ou un PDF contenant du texte. Le contenu n'est envoyé à NOVA qu'après ta demande.",'<div class="hub-file-drop"><strong id="hubFileName">Aucun fichier sélectionné</strong><p>TXT, MD, CSV, JSON, HTML, JS, CSS, PY, LOG et PDF texte · 2 Mo max.</p><button class="hub-secondary" id="hubChooseFile">Choisir un fichier</button><button class="hub-primary" id="hubAnalyzeFile" disabled>Analyser avec NOVA →</button></div><div class="hub-note">Les images, fichiers Word, classeurs Excel et PDF scannés sans texte ne sont pas interprétés ici.</div>');
   if (name === "market") {
     const groups = {
       "Éducation": "Fiche de révision|Quiz progressif|Flashcards|Professeur de maths|Professeur de français|Professeur d'anglais|Professeur d'histoire|Professeur de sciences|Entraînement oral|Plan de révision",
@@ -630,6 +726,23 @@ function hubOpenModule(name) {
     });
     return;
   }
+  if (name === "assistants") {
+    const list=hubRead(HUB_ASSISTANTS_KEY,[]);
+    return hubPanel("MES ASSISTANTS","Crée un assistant spécialisé avec ses propres consignes. Synchronisation sur ton compte lorsque tu es connecté.",'<form id="hubAssistantForm" class="hub-form"><label>Nom</label><input id="hubAssistantName" maxlength="60" required placeholder="Ex. Coach de maths"><label>Description (facultatif)</label><input id="hubAssistantDescription" maxlength="180" placeholder="À quoi sert-il ?"><label>Consignes</label><textarea id="hubAssistantInstructions" rows="4" maxlength="3000" required placeholder="Explique les exercices pas à pas avec des exemples…"></textarea><button class="hub-primary">＋ Créer mon assistant</button></form><div class="hub-saved-list">'+(list.length?list.map((a,i)=>'<div class="hub-project-row"><span><b>'+hubEscape(a.name)+'</b><small>'+hubEscape(a.description||a.instructions.slice(0,90))+'</small></span><button data-assistant-run="'+i+'">Utiliser</button><button data-assistant-delete="'+i+'">×</button></div>').join(""):'<p class="hub-note">Aucun assistant personnalisé pour le moment.</p>')+'</div>');
+  }
+  if (name === "connectors") return hubPanel("CONNECTEURS","Services réellement disponibles.",'<div class="hub-action-list"><button id="hubConnectDrive">Connecter Google Drive</button></div><div class="hub-note">Google Drive est disponible après autorisation. Gmail, calendrier, Slack et autres applications ne sont pas encore reliés à NOVA.</div>');
+  if (name === "whiteboard") {
+    hubPanel("TABLEAU BLANC","Dessine avec ton doigt ou ta souris, puis télécharge ton tableau en PNG.",'<div class="hub-whiteboard-tools"><button class="hub-secondary" id="hubBoardClear">Effacer</button><button class="hub-primary" id="hubBoardDownload">Télécharger PNG</button></div><canvas id="hubWhiteboard" width="1000" height="560" class="hub-whiteboard" aria-label="Tableau blanc interactif"></canvas>');
+    const canvas=$("hubWhiteboard"),ctx=canvas.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.strokeStyle="#15283a";ctx.lineWidth=4;ctx.lineCap="round";let drawing=false;
+    const pos=e=>{const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*canvas.width/r.width,y:(e.clientY-r.top)*canvas.height/r.height};};
+    canvas.addEventListener("pointerdown",e=>{drawing=true;canvas.setPointerCapture(e.pointerId);const p=pos(e);ctx.beginPath();ctx.moveTo(p.x,p.y);});
+    canvas.addEventListener("pointermove",e=>{if(!drawing)return;const p=pos(e);ctx.lineTo(p.x,p.y);ctx.stroke();});
+    canvas.addEventListener("pointerup",()=>drawing=false);canvas.addEventListener("pointercancel",()=>drawing=false);
+    $("hubBoardClear").onclick=()=>{ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);};
+    $("hubBoardDownload").onclick=()=>{const a=document.createElement("a");a.href=canvas.toDataURL("image/png");a.download="nova-tableau.png";a.click();};return;
+  }
+  if (name === "code-runner") return hubPanel("JAVASCRIPT LAB","Exécute du JavaScript dans une iframe isolée du reste de NOVA. N'y colle que du code que tu comprends.",'<label class="hub-label" for="hubCodeEditor">Code JavaScript</label><textarea id="hubCodeEditor" rows="9" class="hub-code-editor" spellcheck="false">console.log("Bonjour depuis NOVA !");\nconst total = [2,4,6].reduce((a,b)=>a+b,0);\nconsole.log("Total :", total);</textarea><button class="hub-primary" id="hubCodeRun">▶ Exécuter</button><iframe id="hubCodeOutput" class="hub-code-output" sandbox="allow-scripts" title="Résultat JavaScript"></iframe><div class="hub-note">JavaScript uniquement : pas de Python ni de commandes système.</div>');
+  if (name === "data") return hubPanel("NOVA DATA","Analyse localement un fichier CSV : dimensions, valeurs manquantes et statistiques des colonnes numériques.",'<input id="hubDataFileInput" type="file" accept=".csv,text/csv"><p id="hubDataStatus" class="hub-note">Choisis un CSV (2 Mo maximum).</p><pre id="hubDataReport" class="hub-file-preview"></pre><button class="hub-primary" id="hubDataAsk" disabled>Analyser avec NOVA</button>');
   if (name === "projects") {
     const projects = hubRead(HUB_PROJECTS_KEY, []);
     return hubPanel("NOVA PROJECTS","Crée un espace par projet. Les projets sont sauvegardés dans le navigateur de cet appareil.",'<form id="hubProjectForm" class="hub-form"><label>Nom du projet</label><input id="hubProjectName" required maxlength="70" placeholder="Ex. Mon jeu vidéo"><label>Objectif ou description</label><textarea id="hubProjectDesc" rows="2" maxlength="500" placeholder="Ce que tu veux construire…"></textarea><button class="hub-primary">＋ Créer le projet</button></form><div class="hub-saved-list">' + (projects.length ? projects.map((p,i) => '<div class="hub-project-row"><span><b>' + hubEscape(p.name) + '</b><small>' + hubEscape(p.desc || "Aucune description") + '</small></span><button data-project-open="' + i + '">Ouvrir</button><button data-project-delete="' + i + '">×</button></div>').join("") : '<p class="hub-note">Aucun projet pour le moment. Crée ton premier espace ci-dessus.</p>') + '</div>');
@@ -720,6 +833,13 @@ $("novaHubContent").addEventListener("click", event => {
     return hubLaunch(prompts[button.dataset.agent] + "\n\nVoici ma mission : ");
   }
   if (button.dataset.launchPrompt) return hubLaunch(button.dataset.launchPrompt);
+  if(button.id==="hubConnectDrive")return connectGoogleDrive();
+  if(button.dataset.assistantRun!==undefined){const a=hubRead(HUB_ASSISTANTS_KEY,[])[Number(button.dataset.assistantRun)];if(!a)return;localStorage.setItem("nova_active_assistant_v1",a.id);return hubLaunch("J'utilise l'assistant « "+a.name+" ». Voici ma mission : ");}
+  if(button.dataset.assistantDelete!==undefined){const list=hubRead(HUB_ASSISTANTS_KEY,[]);list.splice(Number(button.dataset.assistantDelete),1);hubWrite(HUB_ASSISTANTS_KEY,list);if(!list.some(a=>a.id===localStorage.getItem("nova_active_assistant_v1")))localStorage.removeItem("nova_active_assistant_v1");return hubOpenModule("assistants");}
+  if(button.id==="hubCodeRun"){
+    const code=JSON.stringify($("hubCodeEditor").value).replace(/</g,"\\u003c");
+    $("hubCodeOutput").srcdoc='<!doctype html><meta charset="utf-8"><pre id="out" style="white-space:pre-wrap;font:13px monospace"></pre><script>const out=document.getElementById("out");const log=(...args)=>out.textContent+=args.map(x=>typeof x==="object"?JSON.stringify(x):String(x)).join(" ")+"\\n";console.log=log;console.error=(...args)=>log("ERREUR:",...args);try{const result=(new Function('+code+'))();if(result!==undefined)log("Résultat :",result);}catch(e){log("Erreur :",e.message);}<\\/script>';return;
+  }
   if (button.dataset.studioImage) {
     const value = $("hubStudioPrompt").value.trim(); if (!value) return toast("Décris ton image d'abord.");
     $("prompt").value = value; $("novaHubDialog").close(); generateImage(); return;
@@ -764,7 +884,8 @@ $("novaHubContent").addEventListener("click", event => {
     const tasks = hubRead(HUB_TASKS_KEY, []); tasks.splice(Number(button.dataset.taskDelete),1); hubWrite(HUB_TASKS_KEY,tasks); return hubOpenModule("automation");
   }
   if (button.id === "hubChooseFile") return $("novaHubFileInput").click();
-  if (button.id === "hubAnalyzeFile") return hubLaunch("Analyse le fichier « " + hubFileName + " ». Fais un résumé, explique les éléments importants, repère les erreurs éventuelles et réponds à mes questions.\n\nCONTENU DU FICHIER :\n" + hubFileText);
+  if (button.id === "hubAnalyzeFile") return hubLaunch("Analyse le fichier « " + hubFileName + " ». Fais un résumé, explique les éléments importants, repère les erreurs éventuelles et réponds à mes questions.\n\nCONTENU DU FICHIER :\n" + hubFileText.slice(0,6200));
+  if (button.id === "hubDataAsk") return hubLaunch("Analyse ces données CSV. Résume les tendances, les valeurs manquantes, les limites des statistiques et les graphiques utiles.\n\n"+hubDataContext);
   if (button.id === "hubVoiceStart") return hubStartVoice();
   if (button.id === "hubVoiceRead") return hubReadLastAnswer();
   if (button.id === "hubVoiceStop") { if (window.speechSynthesis) window.speechSynthesis.cancel(); $("hubVoiceStatus").textContent = "Lecture arrêtée."; return; }
@@ -773,13 +894,18 @@ $("novaHubContent").addEventListener("submit", event => {
   event.preventDefault();
   if (event.target.id === "hubSearchForm") {
     const q = $("hubSearchQuery").value.trim(); if (!q) return;
-    window.open("https://www.google.com/search?q=" + encodeURIComponent(q), "_blank", "noopener");
-    toast("Recherche Google ouverte. Reviens avec les sources à analyser.");
+    hubRunWebSearch(q, $("hubSearchDeep").checked);
   }
   if (event.target.id === "hubMemoryForm") {
     const value = $("hubMemoryInput").value.trim(); if (!value) return;
     const items = hubRead(HUB_MEMORY_KEY, []); if (!items.includes(value)) items.push(value);
     hubWrite(HUB_MEMORY_KEY, items.slice(-50)); hubOpenModule("memory");
+  }
+  if(event.target.id==="hubAssistantForm"){
+    const list=hubRead(HUB_ASSISTANTS_KEY,[]),name=$("hubAssistantName").value.trim(),instructions=$("hubAssistantInstructions").value.trim();
+    if(!name||!instructions)return;
+    list.unshift({id:crypto.randomUUID(),name,description:$("hubAssistantDescription").value.trim(),instructions});
+    hubWrite(HUB_ASSISTANTS_KEY,list.slice(0,30));hubOpenModule("assistants");toast("Assistant personnalisé enregistré.");
   }
   if (event.target.id === "hubProjectForm") {
     const projects = hubRead(HUB_PROJECTS_KEY, []);
@@ -793,6 +919,20 @@ $("novaHubContent").addEventListener("submit", event => {
   }
 });
 $("novaHubContent").addEventListener("change", event => {
+  if(event.target.id==="hubDataFileInput"){
+    const file=event.target.files?.[0];if(!file)return;
+    if(file.size>2*1024*1024){$("hubDataStatus").textContent="Fichier limité à 2 Mo.";return;}
+    file.text().then(text=>{
+      const rows=parseCsvRows(text);if(rows.length<2){$("hubDataStatus").textContent="Le CSV doit contenir un en-tête et au moins une ligne.";return;}
+      const headers=rows[0],data=rows.slice(1).filter(row=>row.some(v=>v.trim())),report=["Lignes : "+data.length,"Colonnes : "+headers.length,""];
+      headers.forEach((head,index)=>{const values=data.map(row=>(row[index]||"").trim()),numbers=values.map(v=>Number(v.replace(",","."))).filter(v=>v!==""&&Number.isFinite(v)),missing=values.filter(v=>!v).length;
+        if(numbers.length)report.push(head+" : "+numbers.length+" numériques · min "+Math.min(...numbers)+" · max "+Math.max(...numbers)+" · moyenne "+(numbers.reduce((a,b)=>a+b,0)/numbers.length).toFixed(2)+" · vides "+missing);
+        else report.push(head+" : "+new Set(values.filter(Boolean)).size+" valeurs distinctes · vides "+missing);
+      });
+      hubDataContext="Fichier CSV : "+file.name+"\n"+report.join("\n")+"\nAperçu :\n"+rows.slice(0,8).map(row=>row.join(" | ")).join("\n");
+      $("hubDataStatus").textContent=file.name+" · "+data.length+" lignes · "+headers.length+" colonnes";$("hubDataReport").textContent=report.join("\n");$("hubDataAsk").disabled=false;
+    }).catch(()=>{$("hubDataStatus").textContent="Lecture du CSV impossible.";});
+  }
   if (event.target.id === "hubTaskDate") return;
   if (event.target.id === "hubMemorySetting") { localStorage.setItem("nova_memory_enabled", event.target.checked ? "true" : "false"); toast(event.target.checked ? "Mémoire locale activée." : "Mémoire locale désactivée."); return; }
   if (event.target.id === "hubMemoryUse") { localStorage.setItem("nova_memory_enabled", event.target.checked ? "true" : "false"); return; }
@@ -803,10 +943,17 @@ $("novaHubContent").addEventListener("change", event => {
 });
 $("novaHubFileInput").addEventListener("change", async event => {
   const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
-  if (file.size > 200 * 1024) { toast("Fichier trop volumineux : limite 200 Ko."); return; }
+  if (file.size > 2 * 1024 * 1024) { toast("Fichier trop volumineux : limite 2 Mo."); return; }
   try {
-    hubFileText = await file.text(); hubFileName = file.name;
-    if (!hubFileText.trim()) throw new Error("Le fichier ne contient pas de texte lisible.");
+    if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+      const pdfjs = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs");
+      pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+      const pdf = await pdfjs.getDocument({data: await file.arrayBuffer()}).promise; const pages=[];
+      for(let pageNo=1;pageNo<=Math.min(pdf.numPages,12);pageNo++){const page=await pdf.getPage(pageNo);const content=await page.getTextContent();pages.push(content.items.map(item=>item.str).join(" "));}
+      hubFileText=pages.join("\n\n");
+    } else hubFileText = await file.text();
+    hubFileName = file.name;
+    if (!hubFileText.trim()) throw new Error("Aucun texte lisible. Les PDF scannés sans texte ne sont pas reconnus.");
     hubPanel("NOVA FILES","Fichier prêt à analyser.",'<div class="hub-file-drop"><strong>' + hubEscape(file.name) + '</strong><p>' + file.size + ' octets · aperçu limité aux 2 000 premiers caractères</p><pre class="hub-file-preview">' + hubEscape(hubFileText.slice(0,2000)) + '</pre><button class="hub-primary" id="hubAnalyzeFile">Analyser avec NOVA →</button><button class="hub-secondary" data-hub-home="1">Retour aux outils</button></div>');
   } catch (error) { hubFileText = ""; toast(error.message || "Lecture du fichier impossible."); }
 });
@@ -814,6 +961,8 @@ if ($("sendButton") && !$("sendButton").dataset.memoryHooked) {
   $("sendButton").dataset.memoryHooked = "1";
 }
 hubCheckReminders();
+setInterval(hubCheckReminders,30000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)hubCheckReminders();});
 
 
 const SETTINGS_KEY = "nova_preferences_v1";
@@ -825,7 +974,8 @@ function readSettings() {
 let novaSettings = readSettings();
 function applySettings() {
   document.documentElement.lang = novaSettings.language === "en" ? "en" : novaSettings.language === "es" ? "es" : "fr";
-  document.documentElement.dataset.theme = novaSettings.theme;
+  const systemLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+  document.documentElement.dataset.theme = novaSettings.theme === "system" ? (systemLight ? "light" : "dark") : novaSettings.theme;
   document.documentElement.dataset.accent = novaSettings.accent;
   document.documentElement.dataset.textSize = novaSettings.textSize;
   document.documentElement.dataset.reducedMotion = String(Boolean(novaSettings.reducedMotion));

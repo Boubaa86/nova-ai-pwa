@@ -80,3 +80,23 @@
 :root[data-theme=light] .settings-row small,:root[data-theme=light] .settings-info small{color:#607086}
 :root[data-reduced-motion=true] *,:root[data-reduced-motion=true] *::before,:root[data-reduced-motion=true] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 @media(max-width:560px){.settings-card{padding:25px 16px 16px}.settings-dialog{width:calc(100vw - 14px)}.settings-tabs{margin-right:-4px}.settings-row{gap:9px}.settings-row select{max-width:125px}}
+
+.history-filter{width:100%;margin:7px 0 10px;padding:7px 9px;border:1px solid #25384a;background:#0d1723;color:#9eb4c9;border-radius:8px;font-size:11px;text-align:left}
+.history-actions button{min-width:24px;padding:3px 4px}
+.tool-button{width:34px;height:36px;flex-shrink:0;border:1px solid transparent;border-radius:10px;background:transparent;color:#9eb4c9;font-size:17px}
+.tool-button:hover,.tool-button.active{border-color:#2b7189;background:#102b38;color:var(--cyan)}
+.composer textarea{min-width:0}
+.hub-search-results{display:grid;gap:10px;margin-top:16px}
+.hub-search-result{padding:12px;border:1px solid #23374b;border-radius:10px;background:#0c1622}
+.hub-search-result small{color:#7e9bb0}
+.hub-search-result a{display:block;color:#bcefff;margin:5px 0;text-decoration:none}
+.hub-search-result p{font-size:12px;color:#a8b7c8;line-height:1.55;margin:5px 0}
+.hub-whiteboard{display:block;width:100%;height:auto;max-height:58vh;background:#fff;border-radius:10px;border:1px solid #33475b;touch-action:none;cursor:crosshair}
+.hub-whiteboard-tools{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:12px}
+.hub-code-editor{width:100%;padding:12px;border:1px solid #2a4359;border-radius:10px;background:#070c13;color:#d4f4ff;font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;resize:vertical}
+.hub-code-output{width:100%;height:220px;border:1px solid #2a4359;border-radius:10px;background:#fff;margin-top:12px}
+.hub-file-drop input[type=file]{max-width:100%;margin:8px 0}
+.hub-project-row{display:flex;align-items:center;gap:7px}
+.hub-project-row span{flex:1;min-width:0}
+.hub-project-row button{font-size:11px;padding:7px 8px}
+@media(max-width:560px){.composer{gap:4px;padding:8px}.tool-button{width:30px;font-size:15px}.generate-button{width:32px}.send-button{width:34px}}
