@@ -138,9 +138,10 @@ async function sendMessage(text) {
   const wait = document.createElement("div"); wait.className = "message"; wait.innerHTML = '<div class="message-avatar">✦</div><div class="bubble typing">NOVA réfléchit…</div>';
   $("messages").appendChild(wait); $("chatArea").scrollTop = $("chatArea").scrollHeight;
   try {
-    const response = await fetch(apiUrl("/api/chat"), { method: "POST", headers: await authHeaders(), body: JSON.stringify({ message: requestMessage }) });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || "Erreur de connexion.");
+    const data = window.NOVA_AGENT
+      ? await window.NOVA_AGENT.run({ message: requestMessage, headers: await authHeaders(), apiUrl, onProgress: label => { const node=wait.querySelector(".typing"); if(node)node.textContent=label; } })
+      : await (async()=>{const response=await fetch(apiUrl("/api/chat"),{method:"POST",headers:await authHeaders(),body:JSON.stringify({message:requestMessage})});const value=await response.json().catch(()=>({}));if(!response.ok)throw new Error(value.error||"Erreur de connexion.");return value;})();
+    if (!data || !data.response) throw new Error("NOVA n'a pas renvoyé de résultat.");
     addMessage("assistant", data.response || "Je n'ai pas reçu de réponse.");
     if (novaSettings.voiceOutput && !hubLiveActive && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
@@ -1010,7 +1011,7 @@ function hubCheckReminders() {
     catch { toast(title); }
   } else toast(title);
 }
-$("novaHubButton").onclick = () => { hubHome(); $("novaHubDialog").showModal(); hubCheckReminders(); };
+$("novaHubButton")?.addEventListener("click", () => { hubHome(); $("novaHubDialog").showModal(); hubCheckReminders(); });
 $("novaHubDialog").addEventListener("close", () => { if (hubLiveActive) hubStopVoice(); if (hubPythonWorker) { hubPythonStop("Exécution arrêtée à la fermeture de NOVA LAB."); } });
 document.addEventListener("visibilitychange", () => { if (document.hidden && hubLiveActive) hubStopVoice(); });
 setInterval(() => { if (!document.hidden) hubCheckReminders(); }, 30000);
