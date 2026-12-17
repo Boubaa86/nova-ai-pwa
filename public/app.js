@@ -123,14 +123,15 @@ async function sendMessage(text) {
   if (novaSettings.language === "en") requestMessage = "Please answer in English.\n\n" + requestMessage;
   if (novaSettings.language === "es") requestMessage = "Responde en español.\n\n" + requestMessage;
   if (novaSettings.learning) requestMessage = "Explique progressivement, avec des mots simples, des exemples et une petite vérification de compréhension.\n\n" + requestMessage;
-  if (!message || busy) return;
+  if (!message || busy) return null;
   if (!navigator.onLine) {
     $("prompt").value = ""; $("prompt").style.height = "auto";
     $("welcome").hidden = true; addMessage("user", message);
-    addMessage("assistant", hubOfflineReply(message));
-    return;
+    const offlineAnswer = hubOfflineReply(message);
+    addMessage("assistant", offlineAnswer);
+    return offlineAnswer;
   }
-  if (!currentUser) { toast("Connecte-toi pour discuter avec NOVA."); return; }
+  if (!currentUser) { toast("Connecte-toi pour discuter avec NOVA."); return null; }
   $("prompt").value = ""; $("prompt").style.height = "auto";
   $("welcome").hidden = true; addMessage("user", message);
   busy = true; $("sendButton").disabled = true;
@@ -141,7 +142,7 @@ async function sendMessage(text) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Erreur de connexion.");
     addMessage("assistant", data.response || "Je n'ai pas reçu de réponse.");
-    if (novaSettings.voiceOutput && "speechSynthesis" in window) {
+    if (novaSettings.voiceOutput && !hubLiveActive && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(data.response || "");
       utterance.lang = novaSettings.language === "en" ? "en-US" : novaSettings.language === "es" ? "es-ES" : "fr-FR";
@@ -149,8 +150,10 @@ async function sendMessage(text) {
       window.speechSynthesis.speak(utterance);
     }
     $("modelState").textContent = data.model || "NOVA MODEL";
+    return data.response || "Je n'ai pas reçu de réponse.";
   } catch (error) {
     addMessage("assistant", "Je n'arrive pas à répondre pour le moment. " + error.message);
+    return null;
   } finally {
     wait.remove(); busy = false; $("sendButton").disabled = false; $("prompt").focus();
   }
@@ -680,7 +683,7 @@ function hubOpenModule(name) {
     const memories = hubRead(HUB_MEMORY_KEY, []);
     return hubPanel("NOVA MEMORY","Mémoire locale par défaut. Tu peux autoriser sa synchronisation cloud dans NOVA LAB → Paramètres.",'<form id="hubMemoryForm" class="hub-form"><label>Information à mémoriser</label><input id="hubMemoryInput" maxlength="240" required placeholder="Ex. Je préfère les explications courtes"><button class="hub-primary">＋ Ajouter à ma mémoire</button></form><label class="hub-label">Mes éléments (' + memories.length + ')</label><div class="hub-saved-list">' + (memories.length ? memories.map((m,i) => '<div><span>' + hubEscape(m) + '</span><button data-memory-delete="' + i + '" aria-label="Supprimer">×</button></div>').join("") : '<p class="hub-note">Aucune mémoire enregistrée. Ajoute une préférence ou un objectif.</p>') + '</div><label class="hub-check"><input id="hubMemoryUse" type="checkbox"' + (localStorage.getItem("nova_memory_enabled") === "false" ? "" : " checked") + '> Utiliser ces éléments dans mes prochaines demandes à NOVA</label><div class="hub-note">Les éléments ne quittent pas cet appareil tant que tu ne les inclus pas dans un message. Cette mémoire locale est distincte d&apos;une mémoire synchronisée sur tous les appareils.</div>');
   }
-  if (name === "live") return hubPanel("NOVA LIVE","Utilise la reconnaissance vocale et la lecture vocale de ton navigateur. La disponibilité dépend de ton appareil et de ton navigateur.",'<div class="hub-voice-card"><div class="hub-voice-orb">♫</div><strong id="hubVoiceStatus">Prêt à écouter</strong><p>Appuie sur le micro, parle, puis relis et envoie ton message à NOVA.</p><button class="hub-primary" id="hubVoiceStart">🎙 Démarrer la dictée</button><button class="hub-secondary" id="hubVoiceRead">▶ Lire la dernière réponse de NOVA</button><button class="hub-secondary" id="hubVoiceStop">■ Arrêter la lecture</button></div><div class="hub-note">La voix utilise les fonctions intégrées du navigateur. Aucun appel vocal en direct bidirectionnel n&apos;est encore connecté au serveur.</div>');
+  if (name === "live") return hubPanel("NOVA LIVE","Conversation vocale continue : parle, NOVA répond à voix haute, puis reprend l'écoute automatiquement.",'<div class="hub-voice-card"><div class="hub-voice-orb" id="hubVoiceOrb">♫</div><strong id="hubVoiceStatus" aria-live="polite">Prêt à discuter</strong><p id="hubVoiceTranscript">Appuie sur Démarrer, autorise le micro, puis parle naturellement. NOVA écoutera à nouveau après chaque réponse.</p><button class="hub-primary" id="hubVoiceStart">🎙 Démarrer la conversation</button><button class="hub-secondary" id="hubVoiceRead">▶ Lire la dernière réponse</button><button class="hub-secondary" id="hubVoiceStop">■ Terminer la conversation</button></div><div class="hub-note">Mode vocal gratuit du navigateur : la reconnaissance vocale est fournie par le navigateur, puis le texte est envoyé à NOVA. La réponse est lue par la voix de ton appareil. Garde cette page ouverte. Ce mode fonctionne tour par tour, pas comme un flux audio natif ultra-faible latence.</div>');
   if (name === "files") return hubPanel("NOVA FILES","Importe un fichier texte, code, CSV ou JSON. Son contenu sera envoyé à NOVA uniquement lorsque tu appuieras sur Analyser.",'<div class="hub-file-drop"><strong id="hubFileName">Aucun fichier sélectionné</strong><p>Formats pris en charge : TXT, MD, CSV, JSON, HTML, JS, CSS, PY et LOG · 200 Ko max.</p><button class="hub-secondary" id="hubChooseFile">Choisir un fichier</button><button class="hub-primary" id="hubAnalyzeFile" disabled>Analyser avec NOVA →</button></div><div class="hub-note">Les PDF et images ne sont pas encore extraits automatiquement dans cette version.</div>');
   if (name === "market") {
     const groups = {
@@ -743,15 +746,124 @@ function hubExport() {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
   toast("Export NOVA téléchargé.");
 }
+let hubLiveRecognition = null;
+let hubLiveActive = false;
+let hubLiveProcessing = false;
+let hubLiveRestartTimer = null;
+function hubLiveStatus(message) {
+  const status = $("hubVoiceStatus");
+  if (status) status.textContent = message;
+}
+function hubLiveLang() {
+  return novaSettings.language === "en" ? "en-US" : novaSettings.language === "es" ? "es-ES" : "fr-FR";
+}
+function hubLiveSpeak(text) {
+  return new Promise(resolve => {
+    if (!("speechSynthesis" in window) || !text || !hubLiveActive) return resolve();
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = hubLiveLang();
+    utterance.rate = Number(novaSettings.voiceRate || 1);
+    utterance.onend = resolve;
+    utterance.onerror = resolve;
+    window.speechSynthesis.speak(utterance);
+  });
+}
+function hubLiveRestart() {
+  if (!hubLiveActive || hubLiveProcessing || !hubLiveRecognition) return;
+  clearTimeout(hubLiveRestartTimer);
+  hubLiveRestartTimer = setTimeout(() => {
+    if (!hubLiveActive || hubLiveProcessing || !hubLiveRecognition) return;
+    try {
+      hubLiveRecognition.lang = hubLiveLang();
+      hubLiveRecognition.start();
+      hubLiveStatus("Je t'écoute…");
+    } catch (error) {
+      if (error.name !== "InvalidStateError") hubLiveStatus("Micro : " + (error.message || "redémarrage impossible."));
+    }
+  }, 450);
+}
+function hubStopVoice() {
+  hubLiveActive = false;
+  hubLiveProcessing = false;
+  clearTimeout(hubLiveRestartTimer);
+  if (hubLiveRecognition) {
+    const old = hubLiveRecognition;
+    hubLiveRecognition = null;
+    try { old.stop(); } catch {}
+  }
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  hubLiveStatus("Conversation terminée.");
+  const start = $("hubVoiceStart");
+  if (start) start.disabled = false;
+}
 function hubStartVoice() {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Recognition) { $("hubVoiceStatus").textContent = "Dictée non prise en charge par ce navigateur. Utilise le micro du clavier."; return; }
-  const recognition = new Recognition(); recognition.lang = "fr-FR"; recognition.interimResults = false; recognition.maxAlternatives = 1;
-  $("hubVoiceStatus").textContent = "Je t'écoute…";
-  recognition.onresult = event => { $("prompt").value = event.results[0][0].transcript; $("prompt").dispatchEvent(new Event("input")); $("hubVoiceStatus").textContent = "Dictée ajoutée au champ de message."; };
-  recognition.onerror = event => { $("hubVoiceStatus").textContent = "Micro : " + event.error; };
-  recognition.onend = () => { if ($("hubVoiceStatus").textContent === "Je t'écoute…") $("hubVoiceStatus").textContent = "Écoute terminée."; };
-  try { recognition.start(); } catch (error) { $("hubVoiceStatus").textContent = error.message || "Impossible de démarrer le micro."; }
+  if (!Recognition) {
+    hubLiveStatus("La reconnaissance vocale n'est pas prise en charge ici. Essaie Chrome sur Android ou ordinateur.");
+    return;
+  }
+  if (!currentUser) {
+    hubLiveStatus("Connecte-toi à NOVA avant de démarrer la conversation vocale.");
+    return;
+  }
+  if (hubLiveActive) return;
+  if (!("speechSynthesis" in window)) {
+    hubLiveStatus("La lecture vocale n'est pas prise en charge par ce navigateur.");
+    return;
+  }
+  hubLiveActive = true;
+  hubLiveProcessing = false;
+  const recognition = new Recognition();
+  hubLiveRecognition = recognition;
+  recognition.lang = hubLiveLang();
+  recognition.continuous = true;
+  recognition.interimResults = true;
+  recognition.maxAlternatives = 1;
+  recognition.onresult = async event => {
+    let transcript = "";
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      if (event.results[i].isFinal) transcript += event.results[i][0].transcript + " ";
+    }
+    transcript = transcript.trim();
+    const preview = $("hubVoiceTranscript");
+    if (preview && transcript) preview.textContent = "Tu as dit : " + transcript;
+    if (!transcript || hubLiveProcessing || !hubLiveActive) return;
+    hubLiveProcessing = true;
+    hubLiveStatus("NOVA réfléchit…");
+    try { recognition.stop(); } catch {}
+    const answer = await sendMessage(transcript);
+    if (answer && hubLiveActive) {
+      hubLiveStatus("NOVA répond…");
+      await hubLiveSpeak(answer);
+    }
+    if (hubLiveActive) {
+      hubLiveProcessing = false;
+      hubLiveRestart();
+    }
+  };
+  recognition.onerror = event => {
+    if (!hubLiveActive) return;
+    if (["not-allowed", "service-not-allowed", "audio-capture"].includes(event.error)) {
+      const message = event.error === "not-allowed" ? "Autorise l'accès au micro dans ton navigateur." : "Micro indisponible : " + event.error;
+      hubStopVoice();
+      hubLiveStatus(message);
+      return;
+    }
+    if (event.error !== "no-speech" && event.error !== "aborted") hubLiveStatus("Micro : " + event.error);
+  };
+  recognition.onend = () => {
+    if (hubLiveActive && !hubLiveProcessing) hubLiveRestart();
+  };
+  const start = $("hubVoiceStart");
+  if (start) start.disabled = true;
+  hubLiveStatus("Connexion au micro…");
+  try { recognition.start(); }
+  catch (error) {
+    const message = error.message || "Impossible de démarrer le micro.";
+    hubStopVoice();
+    hubLiveStatus(message);
+  }
 }
 function hubReadLastAnswer() {
   const item = activeConversation();
@@ -779,6 +891,8 @@ function hubCheckReminders() {
   } else toast(title);
 }
 $("novaHubButton").onclick = () => { hubHome(); $("novaHubDialog").showModal(); hubCheckReminders(); };
+$("novaHubDialog").addEventListener("close", () => { if (hubLiveActive) hubStopVoice(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && hubLiveActive) hubStopVoice(); });
 setInterval(() => { if (!document.hidden) hubCheckReminders(); }, 30000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) hubCheckReminders(); });
 $("novaHubClose").onclick = () => $("novaHubDialog").close();
@@ -861,7 +975,7 @@ $("novaHubContent").addEventListener("click", event => {
   if (button.id === "hubAnalyzeFile") return hubLaunch("Analyse le fichier « " + hubFileName + " ». Fais un résumé, explique les éléments importants, repère les erreurs éventuelles et réponds à mes questions.\n\nCONTENU DU FICHIER :\n" + hubFileText);
   if (button.id === "hubVoiceStart") return hubStartVoice();
   if (button.id === "hubVoiceRead") return hubReadLastAnswer();
-  if (button.id === "hubVoiceStop") { if (window.speechSynthesis) window.speechSynthesis.cancel(); $("hubVoiceStatus").textContent = "Lecture arrêtée."; return; }
+  if (button.id === "hubVoiceStop") return hubStopVoice();
 });
 $("novaHubContent").addEventListener("submit", event => {
   event.preventDefault();

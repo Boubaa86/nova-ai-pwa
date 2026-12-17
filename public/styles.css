@@ -80,3 +80,5 @@
 :root[data-theme=light] .settings-row small,:root[data-theme=light] .settings-info small{color:#607086}
 :root[data-reduced-motion=true] *,:root[data-reduced-motion=true] *::before,:root[data-reduced-motion=true] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 @media(max-width:560px){.settings-card{padding:25px 16px 16px}.settings-dialog{width:calc(100vw - 14px)}.settings-tabs{margin-right:-4px}.settings-row{gap:9px}.settings-row select{max-width:125px}}
+
+.hub-voice-orb{transition:transform .25s,box-shadow .25s}.hub-voice-card:has(#hubVoiceStatus) #hubVoiceStatus{font-size:14px;color:#d9faff}.hub-voice-card button:disabled{opacity:.55;cursor:not-allowed}#hubVoiceTranscript{min-height:34px;padding:9px 11px;border:1px solid #253e53;border-radius:9px;background:#08121d;width:100%;overflow-wrap:anywhere}#hubVoiceStart:not(:disabled){box-shadow:0 0 0 1px #56dce9 inset}
